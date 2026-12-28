@@ -1,4 +1,4 @@
-.PHONY: build test clean run help fmt vet check coverage \
+.PHONY: build build-server build-worker test clean run help fmt vet check coverage \
 	build-all dist sha256sum version-info \
 	build-linux-amd64 build-linux-arm64 build-darwin-amd64 build-darwin-arm64 \
 	build-windows-amd64 build-windows-arm64 \
@@ -32,6 +32,12 @@ endef
 # ── Development targets ──────────────────────────────────────────────────────
 build:
 	$(GO) build -ldflags "$(LD_FLAGS)" -o $(DIST_DIR)/$(BINARY_NAME)$(EXE) ./cmd/smort
+
+build-server:
+	$(GO) build -ldflags "$(LD_FLAGS)" -o $(DIST_DIR)/smort-server$(EXE) ./cmd/smort-server
+
+build-worker:
+	$(GO) build -ldflags "$(LD_FLAGS)" -o $(DIST_DIR)/smort-worker$(EXE) ./cmd/smort-worker
 
 # No node_modules filter is needed for the docs site: pages/go.mod puts it in a
 # module of its own, so `go list ./...` skips that subtree entirely -- see that

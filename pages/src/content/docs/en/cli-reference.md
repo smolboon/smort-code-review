@@ -286,6 +286,28 @@ smort delegate rule --from main src/app.ts
 smort viewer [--addr <host:port>] [--open auto|always|never]
 ```
 
+## `smort config init` & `smort config validate` {#smort-config-yaml}
+
+Manage repository `.smort.yaml` configuration validated against `https://smort-code-review.vercel.app/schema/smort.v2.json`:
+
+```bash
+smort config init              # Generate a starter .smort.yaml in the repository root
+smort config init --force      # Overwrite an existing .smort.yaml
+smort config validate          # Strictly validate the repository's .smort.yaml
+smort config validate path.yml # Validate an explicit YAML file
+```
+
+`smort review` also accepts `--profile chill|assertive` (overriding `reviews.profile`) and `--no-analyzers` (skipping local deterministic static analyzers).
+
+## `smort pr` {#smort-pr}
+
+Render CodeRabbit-style pull request walkthroughs or publish inline comments, sticky walkthroughs, outdated-thread resolutions, and Pre-Merge Checks directly to GitHub:
+
+```bash
+smort pr walkthrough --result review.json --title "feat: add auth" --head-sha "$(git rev-parse HEAD)"
+smort pr publish --repo-slug owner/repo --pr 42 --result review.json --head-sha "$(git rev-parse HEAD)" --check-run
+```
+
 ## `smort version`
 
 `smort version` · `smort --version` · `smort -V`

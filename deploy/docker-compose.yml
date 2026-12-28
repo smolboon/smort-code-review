@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 smolboon / smort-code-review Contributors
+
+services:
+  smort-server:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      target: server
+    ports:
+      - "${SMORT_PORT:-8080}:8080"
+    environment:
+      PORT: "8080"
+      SMORT_PUBLIC_URL: "${SMORT_PUBLIC_URL:-https://smort-code-review.vercel.app}"
+      SMORT_WEBHOOK_SECRET: "${SMORT_WEBHOOK_SECRET:?Set SMORT_WEBHOOK_SECRET}"
+      SMORT_GITHUB_APP_ID: "${SMORT_GITHUB_APP_ID:-}"
+      SMORT_GITHUB_PRIVATE_KEY: "${SMORT_GITHUB_PRIVATE_KEY:-}"
+      GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
+      SMORT_WORKER_DRIVER: "${SMORT_WORKER_DRIVER:-github-actions}"
+      FLY_WORKER_APP: "${FLY_WORKER_APP:-}"
+      FLY_API_TOKEN: "${FLY_API_TOKEN:-}"
+      CLOUDRUN_JOB_RUN_URL: "${CLOUDRUN_JOB_RUN_URL:-}"
+      CLOUDRUN_AUTH_TOKEN: "${CLOUDRUN_AUTH_TOKEN:-}"
+      DATABASE_URL: "postgres://smort:${POSTGRES_PASSWORD:-smort}@postgres:5432/smort?sslmode=disable"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: smort
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-smort}"
+      POSTGRES_DB: smort
+    volumes:
+      - smort_pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U smort -d smort"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  smort_pgdata:
