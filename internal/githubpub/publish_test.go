@@ -1,0 +1,254 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 smolboon / smort-code-review Contributors
+
+package githubpub
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/smolboon/smort-code-review/internal/config/smortyaml"
+	"github.com/smolboon/smort-code-review/internal/model"
+	"github.com/smolboon/smort-code-review/internal/prrender"
+)
+
+func TestLineRangeOverlapIoUAndDeduplicateInline(t *testing.T) {
+	if got := LineRangeOverlapIoU(10, 14, 10, 14); got != 1.0 {
+		t.Errorf("exact overlap = %v, want 1.0", got)
+	}
+	if got := LineRangeOverlapIoU(10, 14, 20, 25); got != 0 {
+		t.Errorf("disjoint overlap = %v, want 0", got)
+	}
+	if got := LineRangeOverlapIoU(0, 5, 1, 5); got != 0 {
+		t.Errorf("zero start = %v, want 0", got)
+	}
+	// Lines 10-14 (5 lines) and 11-15 (5 lines): inter=4, union=6 => 0.6667 >= 0.6
+	if got := LineRangeOverlapIoU(10, 14, 11, 15); got < 0.6 {
+		t.Errorf("expected overlap >= 0.6, got %v", got)
+	}
+
+	c1 := model.LlmComment{Path: "a.go", StartLine: 10, EndLine: 14, Severity: "high", Content: "Bug A"}
+	c2 := model.LlmComment{Path: "a.go", StartLine: 40, EndLine: 40, Severity: "high", Content: "Bug B"}
+	c3 := model.LlmComment{Path: "b.go", StartLine: 5, EndLine: 5, Severity: "medium", Content: "Bug C"}
+
+	existing := []ReviewComment{
+		// Overlapping Smort comment on a.go:11-15.
+		{ID: 1, Path: "a.go", StartLine: 11, Line: 15, Body: "Prior\n" + prrender.CommentMarkerPrefix + "old -->"},
+		// Non-Smort human comment on a.go:40 must not suppress Smort finding.
+		{ID: 2, Path: "a.go", Line: 40, Body: "Human note"},
+		// Exact ID match on b.go:5.
+		{ID: 3, Path: "b.go", Line: 5, Body: prrender.CommentMarkerPrefix + prrender.ComputeCommentID(c3) + " -->"},
+	}
+
+	fresh, skipped := DeduplicateInline([]model.LlmComment{c1, c2, c3}, existing, 0.6)
+	if skipped != 2 || len(fresh) != 1 || fresh[0].Content != "Bug B" {
+		t.Fatalf("got fresh=%+v skipped=%d, want [Bug B] skipped=2", fresh, skipped)
+	}
+}
+
+func TestPublishReviewFullLifecycleWithBatchFallbackStickyUpdateAndChecks(t *testing.T) {
+	var (
+		mu              sync.Mutex
+		updatedComment  string
+		resolvedThreads []string
+		checkRunCreated CheckRunRequest
+		reviewCalls     int
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+
+		switch {
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/repos/smolboon/demo/pulls/7/comments"):
+			_ = json.NewEncoder(w).Encode([]ReviewComment{
+				{ID: 10, Path: "dup.go", Line: 5, Body: "Existing\n" + prrender.CommentMarkerPrefix + "smort-old -->"},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/smolboon/demo/pulls/7/reviews":
+			reviewCalls++
+			var req CreateReviewRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			// Simulate GitHub HTTP 422 whenever bad.go is present in the batch.
+			for _, cm := range req.Comments {
+				if cm.Path == "bad.go" {
+					w.WriteHeader(http.StatusUnprocessableEntity)
+					_ = json.NewEncoder(w).Encode(map[string]string{"message": "Line could not be resolved"})
+					return
+				}
+			}
+			w.WriteHeader(http.StatusOK)
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 99})
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/repos/smolboon/demo/issues/7/comments"):
+			_ = json.NewEncoder(w).Encode([]IssueComment{
+				{ID: 55, Body: prrender.SummaryMarker + "\nOld walkthrough", HTMLURL: "https://github.com/smolboon/demo/pull/7#issuecomment-55"},
+			})
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/smolboon/demo/issues/comments/55":
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			updatedComment = body["body"]
+			_ = json.NewEncoder(w).Encode(IssueComment{ID: 55, Body: updatedComment, HTMLURL: "https://github.com/smolboon/demo/pull/7#issuecomment-55"})
+		case r.Method == http.MethodPost && r.URL.Path == "/graphql":
+			var body struct {
+				Query     string         `json:"query"`
+				Variables map[string]any `json:"variables"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if strings.Contains(body.Query, "reviewThreads") {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"data": map[string]any{
+						"repository": map[string]any{
+							"pullRequest": map[string]any{
+								"reviewThreads": map[string]any{
+									"nodes": []map[string]any{
+										{
+											"id":         "TH_outdated_smort",
+											"isResolved": false,
+											"isOutdated": true,
+											"comments": map[string]any{
+												"nodes": []map[string]any{
+													{"body": "Old bug\n" + prrender.CommentMarkerPrefix + "abc -->", "author": map[string]any{"__typename": "Bot", "login": "smort[bot]"}},
+												},
+											},
+										},
+										{
+											"id":         "TH_human",
+											"isResolved": false,
+											"isOutdated": true,
+											"comments": map[string]any{
+												"nodes": []map[string]any{
+													{"body": "Human feedback", "author": map[string]any{"__typename": "User", "login": "alice"}},
+												},
+											},
+										},
+									},
+								},
+							},
+						},
+					},
+				})
+				return
+			}
+			if strings.Contains(body.Query, "resolveReviewThread") {
+				resolvedThreads = append(resolvedThreads, body.Variables["threadId"].(string))
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{}})
+				return
+			}
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/smolboon/demo/check-runs":
+			_ = json.NewDecoder(r.Body).Decode(&checkRunCreated)
+			_ = json.NewEncoder(w).Encode(CheckRunResponse{ID: 777, HTMLURL: "https://github.com/smolboon/demo/runs/777"})
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	client := NewClient("test-token")
+	client.BaseURL = srv.URL
+	client.GraphQLURL = srv.URL + "/graphql"
+
+	stats, err := PublishReview(context.Background(), client, PublishRequest{
+		Owner:    "smolboon",
+		Repo:     "demo",
+		PRNumber: 7,
+		HeadSHA:  "1234567890abcdef1234567890abcdef12345678",
+		PR: prrender.PRMetadata{
+			Title:      "feat: add PR publishing pipeline",
+			Body:       "Implements walkthrough, checks, and inline publishing. Fixes #12.",
+			BaseBranch: "main",
+			Files: []prrender.FileChange{
+				{Path: "good.go", Status: "modified", Insertions: 20, Deletions: 5},
+				{Path: "bad.go", Status: "modified", Insertions: 10, Deletions: 2},
+			},
+		},
+		Comments: []model.LlmComment{
+			{Path: "dup.go", StartLine: 5, EndLine: 5, Severity: "high", Category: "bug", Content: "Duplicate bug"},
+			{Path: "good.go", StartLine: 10, EndLine: 12, Severity: "high", Category: "bug", Content: "Nil deref", SuggestionCode: "if x != nil { x.Run() }"},
+			{Path: "bad.go", StartLine: 999, EndLine: 999, Severity: "medium", Category: "bug", Content: "Out of hunk"},
+			{Path: "good.go", StartLine: 4, Severity: "low", Category: "style", Content: "Nitpick naming"},
+			{Path: "good.go", StartLine: 0, Severity: "medium", Category: "maintainability", Content: "No line info"},
+		},
+		Config:          smortyaml.Default(),
+		PublishCheckRun: true,
+	})
+	if err != nil {
+		t.Fatalf("PublishReview: %v", err)
+	}
+
+	if stats.InlinePosted != 1 {
+		t.Errorf("InlinePosted = %d, want 1", stats.InlinePosted)
+	}
+	if stats.SkippedDupes != 1 {
+		t.Errorf("SkippedDupes = %d, want 1", stats.SkippedDupes)
+	}
+	if stats.NitpicksRouted != 1 {
+		t.Errorf("NitpicksRouted = %d, want 1", stats.NitpicksRouted)
+	}
+	if stats.OutsideDiff != 2 {
+		t.Errorf("OutsideDiff = %d, want 2 (1 line-less + 1 HTTP-422 fallback)", stats.OutsideDiff)
+	}
+	if stats.ResolvedThreads != 1 || len(resolvedThreads) != 1 || resolvedThreads[0] != "TH_outdated_smort" {
+		t.Errorf("resolvedThreads = %v (count=%d), want [TH_outdated_smort]", resolvedThreads, stats.ResolvedThreads)
+	}
+	if stats.CheckRunID != 777 || checkRunCreated.Conclusion != "success" {
+		t.Errorf("checkRun = (%d, %q), want (777, success)", stats.CheckRunID, checkRunCreated.Conclusion)
+	}
+	if reviewCalls != 3 {
+		t.Errorf("reviewCalls = %d, want 3 (1 failed batch + 2 individual retries)", reviewCalls)
+	}
+	if !strings.Contains(updatedComment, "Out of hunk") || !strings.Contains(updatedComment, "Nitpick naming") {
+		t.Errorf("sticky walkthrough missing fallback/nitpick comments:\n%s", updatedComment)
+	}
+}
+
+func TestPublishReviewCreatesFreshSummaryAndHandlesNilClient(t *testing.T) {
+	if _, err := PublishReview(context.Background(), nil, PublishRequest{}); err == nil {
+		t.Fatal("expected error for nil client")
+	}
+
+	createdSummary := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/pulls/1/comments"):
+			_ = json.NewEncoder(w).Encode([]ReviewComment{})
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/issues/1/comments"):
+			_ = json.NewEncoder(w).Encode([]IssueComment{})
+		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/issues/1/comments"):
+			createdSummary = true
+			_ = json.NewEncoder(w).Encode(IssueComment{ID: 1, HTMLURL: "https://github.com/o/r/pull/1#issuecomment-1"})
+		case r.Method == http.MethodPatch && strings.Contains(r.URL.Path, "/check-runs/42"):
+			_ = json.NewEncoder(w).Encode(CheckRunResponse{ID: 42, HTMLURL: "https://github.com/o/r/runs/42"})
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	defer srv.Close()
+
+	client := NewClient("tok")
+	client.BaseURL = srv.URL
+	client.GraphQLURL = srv.URL + "/graphql"
+	cfg := smortyaml.Default()
+	off := false
+	cfg.Reviews.AutoResolveOutdated = &off
+
+	stats, err := PublishReview(context.Background(), client, PublishRequest{
+		Owner:    "o",
+		Repo:     "r",
+		PRNumber: 1,
+		Config:   cfg,
+	})
+	if err != nil {
+		t.Fatalf("PublishReview: %v", err)
+	}
+	if !createdSummary || stats.SummaryURL == "" {
+		t.Fatalf("expected new summary comment, got %+v", stats)
+	}
+	if cr, err := client.UpdateCheckRun(context.Background(), "o", "r", 42, CheckRunRequest{Status: "completed", Conclusion: "success"}); err != nil || cr.ID != 42 {
+		t.Fatalf("UpdateCheckRun = (%+v, %v)", cr, err)
+	}
+}
