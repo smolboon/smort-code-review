@@ -1,0 +1,427 @@
+/*
+SPDX-License-Identifier: Apache-2.0
+Copyright 2026 alibaba/open-code-review Contributors
+*/
+
+/* Docs Markdown dark theme styles — matching DocsPage design */
+.docs-markdown {
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 24px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.docs-markdown h1 {
+  font-size: 28px;
+  font-weight: 700;
+  color: #FFFFFF;
+  margin: 0 0 24px 0;
+  line-height: 36px;
+}
+
+.docs-markdown h2 {
+  font-size: 20px;
+  font-weight: 600;
+  color: #FFFFFF;
+  margin: 40px 0 16px 0;
+  line-height: 28px;
+}
+
+.docs-markdown h3 {
+  font-size: 16px;
+  font-weight: 600;
+  color: #FFFFFF;
+  margin: 28px 0 12px 0;
+  line-height: 24px;
+}
+
+.docs-markdown h4 {
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+  margin: 20px 0 8px 0;
+  line-height: 22px;
+}
+
+.docs-markdown p {
+  margin: 0 0 12px 0;
+  color: rgba(255, 255, 255, 0.6);
+  line-height: 24px;
+}
+
+.docs-markdown a {
+  color: #2BDE5E;
+  text-decoration: none;
+  transition: opacity 0.2s;
+}
+
+.docs-markdown a:hover {
+  opacity: 0.8;
+  text-decoration: underline;
+}
+
+/* Inline code */
+.docs-markdown code {
+  font-family: 'Menlo', 'Monaco', 'Consolas', monospace;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+  padding: 2px 6px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+/* Code blocks */
+.docs-markdown pre {
+  background: #000000;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  padding: 4px 0;
+  margin: 0 0 16px 0;
+  position: relative;
+}
+
+.docs-markdown pre code {
+  background: none;
+  border: none;
+  padding: 0 16px;
+  font-size: 13px;
+  line-height: 22px;
+  color: rgba(255, 255, 255, 0.8);
+  white-space: pre;
+  display: block;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+}
+
+/* Copy button: revealed on hover so it never obscures code while reading;
+   the translucent background keeps it legible over long lines. */
+.docs-markdown pre .code-copy-btn {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  display: flex;
+  padding: 4px;
+  cursor: pointer;
+  background: rgba(0, 0, 0, 0.7);
+  border-radius: 4px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.docs-markdown pre:hover .code-copy-btn,
+.docs-markdown pre .code-copy-btn:focus-visible {
+  opacity: 1;
+}
+
+/* The generic content-image rule below must not inflate the icon. */
+.docs-markdown pre .code-copy-btn img {
+  margin: 0;
+  border-radius: 0;
+}
+
+/* Touch devices have no hover: keep the button always visible. */
+@media (hover: none) {
+  .docs-markdown pre .code-copy-btn {
+    opacity: 1;
+  }
+}
+
+/* Lists */
+.docs-markdown ul,
+.docs-markdown ol {
+  margin: 0 0 16px 0;
+  padding-left: 24px;
+}
+
+.docs-markdown ul {
+  list-style-type: disc;
+}
+
+.docs-markdown ol {
+  list-style-type: decimal;
+}
+
+.docs-markdown li {
+  margin-bottom: 6px;
+  color: rgba(255, 255, 255, 0.6);
+  line-height: 24px;
+}
+
+.docs-markdown li > ul,
+.docs-markdown li > ol {
+  margin-top: 6px;
+  margin-bottom: 0;
+}
+
+/* Tables */
+.docs-markdown table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin: 0 0 16px 0;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.docs-markdown thead th {
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.6);
+  text-align: left;
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.docs-markdown thead th:first-child {
+  border-top-left-radius: 8px;
+}
+
+.docs-markdown thead th:last-child {
+  border-top-right-radius: 8px;
+}
+
+.docs-markdown tbody td {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.6);
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  vertical-align: top;
+}
+
+.docs-markdown tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.docs-markdown tbody tr:last-child td:first-child {
+  border-bottom-left-radius: 8px;
+}
+
+.docs-markdown tbody tr:last-child td:last-child {
+  border-bottom-right-radius: 8px;
+}
+
+/* Blockquotes */
+.docs-markdown blockquote {
+  margin: 0 0 16px 0;
+  padding: 12px 16px;
+  border-left: 2px solid #2BDE5E;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 0 6px 6px 0;
+}
+
+.docs-markdown blockquote p {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 13px;
+}
+
+.docs-markdown blockquote p + p {
+  margin-top: 8px;
+}
+
+/* Horizontal rule */
+.docs-markdown hr {
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  margin: 32px 0;
+}
+
+/* Strong / bold */
+.docs-markdown strong {
+  color: rgba(255, 255, 255, 0.9);
+  font-weight: 600;
+}
+
+/* Em / italic */
+.docs-markdown em {
+  font-style: italic;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+/* Images */
+.docs-markdown img {
+  max-width: 100%;
+  border-radius: 8px;
+  margin: 8px 0;
+}
+
+/* Mermaid code blocks — hide raw source (will be replaced by rendered SVG) */
+.docs-markdown pre code.language-mermaid {
+  display: none;
+}
+
+/* Rendered mermaid diagrams */
+.docs-markdown .mermaid-rendered {
+  margin: 16px 0;
+  padding: 24px 16px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  overflow-x: auto;
+  display: flex;
+  justify-content: center;
+}
+
+.docs-markdown .mermaid-rendered svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Scrollbar styling for code blocks */
+.docs-markdown pre code::-webkit-scrollbar {
+  height: 6px;
+}
+
+.docs-markdown pre code::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.docs-markdown pre code::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 3px;
+}
+
+.docs-layout {
+  display: flex;
+  align-items: flex-start;
+  max-width: 1440px;
+  margin: 0 auto;
+  min-height: calc(100vh - 72px);
+}
+
+.docs-navigation {
+  position: sticky;
+  top: 72px;
+  width: 264px;
+  flex-shrink: 0;
+  max-height: calc(100vh - 72px);
+  overflow-y: auto;
+  padding: 40px 12px 40px 24px;
+  color: rgba(255,255,255,.7);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.docs-navigation section + section { margin-top: 14px; }
+.docs-navigation h2 {
+  color: white;
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.docs-navigation h2, .docs-nav-row, .docs-disclosure, .docs-mobile-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.docs-navigation h2:not(:has(button)), .docs-navigation a, .docs-disclosure {
+  padding: 7px 12px;
+  min-height: 34px;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.docs-navigation a { flex: 1; display: block; color: inherit; }
+.docs-subnav { margin-left: 14px; border-left: 1px solid #303030; padding-left: 4px; }
+.docs-disclosure { flex-shrink: 0; padding-inline: 9px; }
+.docs-navigation h2 button { width: 100%; text-transform: inherit; letter-spacing: inherit; padding-left: 12px; }
+.docs-disclosure svg { opacity: .7; transition: transform .15s; }
+.docs-disclosure[aria-expanded=true] svg { transform: rotate(90deg); }
+.docs-navigation a:hover, .docs-disclosure:hover { background: #191919; color: white; }
+.docs-navigation a[aria-current] { color: #2bde5e; background: rgba(43,222,94,.12); }
+
+.docs-tabs {
+  display: flex;
+  gap: 24px;
+  border-bottom: 1px solid #303030;
+  margin: 20px 0 24px;
+}
+.docs-tabs button {
+  font-size: 15px;
+  font-weight: 500;
+  color: #aaa;
+  padding: 10px 4px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+}
+.docs-tabs button:hover { color: white; }
+.docs-tabs button[aria-selected=true] { color: #2bde5e; border-color: currentColor; }
+.docs-layout .docs-markdown { overflow-wrap: anywhere; }
+.docs-layout .docs-markdown :is(h2,h3,h4) { scroll-margin-top: 96px; }
+.docs-layout .docs-markdown table { display: block; overflow-x: auto; width: fit-content; max-width: 100%; }
+.docs-layout .docs-markdown a code { color: inherit; }
+.docs-layout .docs-markdown :is(h2,h3,h4) code {
+  background: none;
+  border: none;
+  color: inherit;
+  font-size: .9em;
+  padding: 0;
+}
+.docs-layout .docs-markdown #command-summary + p + table td,
+.docs-layout .docs-markdown #ocr-session + table td { padding-block: 8px; }
+.docs-layout .docs-markdown summary { cursor: pointer; color: #ddd; list-style: revert; }
+.docs-layout .docs-markdown details { margin: 16px 0; }
+.docs-layout .docs-markdown details[open] summary { margin-bottom: 12px; }
+
+@media (max-width: 767px) {
+  .docs-layout { display: block; }
+  .docs-navigation {
+    top: 56px;
+    width: 100%;
+    max-height: calc(100dvh - 56px);
+    background: #080808;
+    z-index: 5;
+    padding: 0 12px;
+    border-bottom: 1px solid #222;
+  }
+  .docs-mobile-bar { position: sticky; top: 0; background: #080808; }
+  .docs-mobile-bar button { padding: 10px; min-height: 44px; }
+  .docs-mobile-bar span { margin-right: 8px; }
+  .docs-navigation section:last-child { margin-bottom: 18px; }
+  .docs-layout .docs-markdown :is(h2,h3,h4) { scroll-margin-top: 120px; }
+  .docs-layout .docs-markdown :is(td, th) { min-width: 96px; padding: 10px; }
+  .docs-layout .docs-markdown td:first-child code { white-space: nowrap; }
+
+  /* Keep the option and its default together, with the explanation below. */
+  #command-summary ~ table:has(th:nth-child(3):last-child) {
+    width: 100%;
+  }
+  #command-summary ~ table:has(th:nth-child(3):last-child) :is(thead, tbody) {
+    display: block;
+  }
+  #command-summary ~ table:has(th:nth-child(3):last-child) tr {
+    display: grid;
+    grid-template-columns: 3fr 2fr;
+    border-bottom: 1px solid rgba(255,255,255,.12);
+  }
+  #command-summary ~ table:has(th:nth-child(3):last-child) tbody tr:last-child { border: 0; }
+  #command-summary ~ table:has(th:nth-child(3):last-child) :is(td, th) {
+    min-width: 0;
+    border: 0;
+  }
+  #command-summary ~ table :is(td, th):nth-child(2):has(+ :last-child) { text-align: right; }
+  #command-summary ~ table td:nth-child(3):last-child { grid-column: 1 / -1; padding-top: 0; }
+  #command-summary ~ table th:nth-child(3):last-child { position: absolute; clip-path: inset(50%); }
+  #command-summary ~ table:has(th:nth-child(3)) td:first-child code { white-space: normal; }
+}
+
+#quickstart-panel h2:first-child { margin-top: 0; }
+#quickstart-panel pre code {
+  white-space: pre-wrap;
+  padding-right: 36px;
+  font-size: clamp(11px, 3.1vw, 13px);
+}
+.docs-pagination {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 48px;
+  padding-top: 16px;
+  border-top: 1px solid #222;
+  font-size: 14px;
+  color: rgba(255,255,255,.7);
+}
+.docs-pagination button:hover { color: #2bde5e; }

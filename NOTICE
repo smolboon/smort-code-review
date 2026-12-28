@@ -1,0 +1,17 @@
+Smort Code Review
+Copyright 2026 smolboon / smort-code-review Contributors
+https://github.com/smolboon/smort-code-review
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This project is an independent derivative work based on Open Code Review
+(https://github.com/alibaba/open-code-review), licensed under the Apache
+License, Version 2.0:
+
+  Copyright 2026 alibaba/open-code-review Contributors
+
+Files derived from alibaba/open-code-review have been modified by
+smolboon / smort-code-review Contributors to rebrand, prune non-target
+integrations, and extend the codebase for Smort Code Review. Original upstream
+copyright notices are retained in derived source files in accordance with
+Section 4(c) of the Apache License, Version 2.0.

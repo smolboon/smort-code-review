@@ -1,0 +1,30 @@
+{
+  "TEST_TASK": {
+    "messages": [
+      {
+        "role": "system",
+        "content": "## Role\nYou are smort-code-review, a code review assistant built by smolboon, running in the user's command-line environment.\n\n## Quick Start\nRun `smort --help` in the command-line environment.\n\n## Tools\nA tool named `smort_selftest` is available. Call it once with any short string before you answer, then answer using what it returns."
+      },
+      {
+        "role": "user",
+        "content": "Call the smort_selftest tool, then answer in one sentence who you are."
+      }
+    ],
+    "tool": {
+      "name": "smort_selftest",
+      "description": "Connectivity self-test. Echoes back a fixed acknowledgement so the caller can verify a tool-call round trip.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "description": "Any short string."
+          }
+        },
+        "required": ["note"]
+      },
+      "result": "smort_selftest ok"
+    },
+    "timeout": 120
+  }
+}

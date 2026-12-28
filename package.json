@@ -1,0 +1,45 @@
+{
+  "name": "@smolboon/smort-code-review",
+  "version": "0.0.0",
+  "description": "SmortCodeReview CLI — AI-powered code review tool",
+  "bin": {
+    "smort": "bin/smort.js"
+  },
+  "files": [
+    "bin/smort.js",
+    "scripts/install.js",
+    "scripts/update.js",
+    "scripts/version.js",
+    "scripts/platform.js",
+    "imgs/"
+  ],
+  "scripts": {
+    "postinstall": "node scripts/install.js",
+    "test:github-actions": "node scripts/github-actions/post-review-comments.test.js && node scripts/github-actions/action-contract.test.js && node scripts/github-actions/check-plugin-contract.test.js && node scripts/github-actions/release-contract.test.js && node scripts/github-actions/check-pr-commit-policy.test.js",
+    "test:update": "node scripts/version.test.js",
+    "test:launcher": "node bin/smort.test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/smolboon/smort-code-review.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "smortConfig": {
+    "urlPattern": "https://github.com/smolboon/smort-code-review/releases/download/v{version}/smort-{os}-{arch}",
+    "checksumPattern": "https://github.com/smolboon/smort-code-review/releases/download/v{version}/sha256sum.txt"
+  },
+  "optionalDependencies": {
+    "@smolboon/smort-darwin-arm64": "0.0.0",
+    "@smolboon/smort-darwin-x64": "0.0.0",
+    "@smolboon/smort-linux-arm64": "0.0.0",
+    "@smolboon/smort-linux-x64": "0.0.0",
+    "@smolboon/smort-win32-arm64": "0.0.0",
+    "@smolboon/smort-win32-x64": "0.0.0"
+  },
+  "engines": {
+    "node": ">=14"
+  },
+  "license": "Apache-2.0"
+}

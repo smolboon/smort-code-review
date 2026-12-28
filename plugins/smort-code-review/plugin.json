@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "smort-code-review",
+  "version": "1.0.0",
+  "description": "AI-powered code review on Git diffs — run smort review as an agent skill: workspace changes, branch ranges, and single commits with structured, severity-rated findings.",
+  "author": {
+    "name": "smolboon"
+  },
+  "homepage": "https://github.com/smolboon/smort-code-review",
+  "repository": "https://github.com/smolboon/smort-code-review",
+  "license": "Apache-2.0",
+  "keywords": [
+    "code-review",
+    "smort",
+    "smort-code-review",
+    "ai-review",
+    "git-diff",
+    "copilot-cli"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "smort-code-review",
+  "displayName": "Smort Code Review",
+  "version": "1.0.0",
+  "description": "Review Git changes with the Smort Code Review CLI. Use the model configured in Smort or delegate the review to your Antigravity session.",
+  "author": { "name": "smolboon" },
+  "repository": "https://github.com/smolboon/smort-code-review",
+  "homepage": "https://smort-code-review.vercel.app",
+  "license": "Apache-2.0",
+  "keywords": ["code-review", "smort", "git", "ai-review"],
+  "logo": "imgs/logo.svg",
+  "suggestedPrompts": [
+    "/smort-code-review Review my current changes",
+    "/smort-code-review-delegate Review this branch against main"
+  ]
+}

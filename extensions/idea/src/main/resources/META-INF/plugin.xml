@@ -1,0 +1,82 @@
+<!-- Plugin Configuration File. Read more: https://plugins.jetbrains.com/docs/intellij/plugin-configuration-file.html -->
+<idea-plugin>
+    <!-- Unique identifier of the plugin. It should be FQN. It cannot be changed between the plugin versions. -->
+    <id>io.github.smolboon.smort.idea</id>
+
+    <!-- Public plugin name should be written in Title Case.
+         Guidelines: https://plugins.jetbrains.com/docs/marketplace/best-practices-for-listing.html#plugin-name
+
+         The vendor prefix is deliberate: a third party had already taken the bare
+         "Smort Code Review" on JetBrains Marketplace, so uploading under that name is
+         rejected. The prefix also marks this listing as the one published by the
+         project itself. Only the Marketplace / Plugins listing shows this name — the
+         tool window and the Tools menu action read their labels from SmortBundle, which
+         still says "Smort Code Review". -->
+    <name>Smort Code Review</name>
+
+    <!-- A displayed Vendor name or Organization ID displayed on the Plugins Page. -->
+    <vendor url="https://github.com/smolboon/smort-code-review">smolboon</vendor>
+
+    <!-- Description of the plugin displayed on the Plugin Page and IDE Plugin Manager.
+         Guidelines: https://plugins.jetbrains.com/docs/marketplace/best-practices-for-listing.html#plugin-description -->
+    <description><![CDATA[
+        AI Code Review — powered by the smort-code-review CLI.<br/>
+        The official IntelliJ plugin of the
+        <a href="https://github.com/smolboon/smort-code-review">smolboon/smort-code-review</a>
+        project, published by the project itself.<br/>
+        Bring AI code review into IntelliJ IDEA: start reviews from the tool window,
+        stream logs live, and act on every comment right in the editor.<br/><br/>
+
+        <b>Features</b>
+        <ul>
+            <li>Three review modes: workspace changes, branch comparison, or a single commit.</li>
+            <li>Files-to-review preview, with one click into the native diff view.</li>
+            <li>Custom review prompt: attach an extra background hint to any review.</li>
+            <li>Streaming logs: watch the CLI output live and cancel anytime.</li>
+            <li>Two-way sync: comment cards in the tool window and inline comment panels in
+                the editor stay in sync — apply, dismiss, or flag as false positive on either side.</li>
+            <li>Dedicated empty / cancelled / failed states; failures are retryable and surface
+                the real CLI error.</li>
+            <li>Built-in configuration panel: edit LLM provider settings, switch models, and
+                test connectivity without leaving the IDE.</li>
+        </ul>
+
+        <b>Prerequisites</b>
+        <ul>
+            <li>Install the ocr CLI: <code>npm i -g @smolboon/smort-code-review</code></li>
+            <li>Configure an LLM provider (endpoint, API key, model) via the CLI or the plugin's
+                configuration panel.</li>
+        </ul>
+
+        Source code &amp; issue tracker:
+        <a href="https://github.com/smolboon/smort-code-review">github.com/smolboon/smort-code-review</a>
+    ]]></description>
+
+    <!-- Product and plugin compatibility requirements.
+         Read more: https://plugins.jetbrains.com/docs/intellij/plugin-compatibility.html -->
+    <depends>com.intellij.modules.platform</depends>
+    <depends optional="true" config-file="jcef.xml">com.intellij.modules.jcef</depends>
+
+    <!-- Resource bundle for declarative plugin UI labels (tool window and actions).
+         Action text/descriptions are resolved through SmortBundle instead of inline attributes. -->
+    <resource-bundle>messages.SmortBundle</resource-bundle>
+
+    <!-- Extension points defined by the plugin.
+         Read more: https://plugins.jetbrains.com/docs/intellij/plugin-extension-points.html -->
+    <extensions defaultExtensionNs="com.intellij">
+        <toolWindow id="Smort Code Review"
+                    anchor="right"
+                    icon="/icons/smortToolWindow.svg"
+                    factoryClass="io.github.smolboon.smort.idea.toolwindow.OcrToolWindowFactory"/>
+
+        <notificationGroup id="Smort Code Review"
+                           displayType="BALLOON"/>
+    </extensions>
+
+    <actions>
+        <action id="SmortCodeReview.OpenToolWindow"
+                class="io.github.smolboon.smort.idea.actions.OpenOcrToolWindowAction">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
+    </actions>
+</idea-plugin>

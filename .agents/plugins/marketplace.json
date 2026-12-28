@@ -1,0 +1,20 @@
+{
+  "name": "smort-code-review",
+  "interface": {
+    "displayName": "Smort Code Review"
+  },
+  "plugins": [
+    {
+      "name": "smort-code-review-codex",
+      "source": {
+        "source": "local",
+        "path": "./plugins/smort-code-review/codex"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

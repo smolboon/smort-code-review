@@ -1,0 +1,34 @@
+{
+  "name": "smort-code-review-codex",
+  "version": "1.0.0",
+  "description": "Use Smort Code Review from local Codex.",
+  "author": {
+    "name": "smolboon"
+  },
+  "homepage": "https://github.com/smolboon/smort-code-review",
+  "repository": "https://github.com/smolboon/smort-code-review",
+  "license": "Apache-2.0",
+  "keywords": [
+    "code-review",
+    "codex",
+    "smort",
+    "smort-code-review"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Smort Code Review",
+    "shortDescription": "Run structured code reviews from local Codex.",
+    "longDescription": "Adds a Codex skill that invokes the local Smort Code Review CLI to review Git workspace changes, commits, and branch comparisons.",
+    "developerName": "smolboon",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Read"
+    ],
+    "websiteURL": "https://github.com/smolboon/smort-code-review",
+    "defaultPrompt": [
+      "Use Smort Code Review to review my current changes.",
+      "Use Smort Code Review to review this branch against main.",
+      "Use Smort Code Review to review and fix high-confidence issues."
+    ]
+  }
+}

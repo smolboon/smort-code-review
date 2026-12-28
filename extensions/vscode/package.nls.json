@@ -1,0 +1,11 @@
+{
+  "smort.activitybar.title": "Smort Code Review",
+  "smort.sidebar.name": "Code Review",
+  "smort.review.start": "OCR: Start Code Review",
+  "smort.review.cancel": "OCR: Cancel Review",
+  "smort.config.open": "OCR: Open Configuration",
+  "smort.comment.apply": "Apply",
+  "smort.comment.discard": "Discard",
+  "smort.comment.falsePositive": "False Positive",
+  "smort.description": "AI Code Review — powered by smort-code-review CLI"
+}

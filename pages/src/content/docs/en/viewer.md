@@ -1,0 +1,82 @@
+---
+title: Session Viewer
+---
+
+```bash
+smort viewer
+```
+
+Open the printed URL (default `http://localhost:5483`) if the browser does not open. Choose the repository, then a session ID. Check the branch, files and token usage before reading the findings. Stop the server with `Ctrl+C`.
+
+## Review comments
+
+![Review comments](/images/viewer-finding.png)
+
+Below the task lanes, the session page lists every finding the review
+produced as **comment cards**, grouped by file, showing the comment
+text, its existing/suggested code where present, and severity/category
+badges. Chips on the filter bar narrow the list by severity or category.
+Twenty comments fit on a page; the pager stays hidden when there is
+only one. Changing a severity or category filter returns to page 1;
+marking a finding, toggling **Hide marked**, or clearing marks keeps
+the current page where it still exists.
+
+### Marking findings as you fix them
+
+Each card carries three buttons — **Fixed** / **Ignored** /
+**Clear** — that set a per-comment mark:
+
+- Marks are mutually exclusive: setting one replaces another, and
+  **Clear** removes it. The current state shows as a colored chip on
+  the card.
+- **Hide marked** (on by default, remembered per browser) keeps marked
+  cards out of the way while you work through what is left. The toolbar
+  counts how many are marked and hidden; switch the toggle off any time
+  to see everything again.
+- **Clear all marks** resets the whole session at once.
+
+Marks are viewer state, not review data — the viewer itself stays
+read-only:
+
+- They are stored in your browser's `localStorage`, scoped to the
+  session page. Nothing is ever written next to the session JSONL, and
+  the viewer exposes no write API at all.
+- Marks belong to one session **and one browser**: another browser or
+  machine sees the session unmarked, and clearing the browser's storage
+  for the site starts it over.
+- Re-running a review of the same change produces a new session, which
+  starts unmarked.
+
+## Compare two reviews {#compare}
+
+Select **Check** next to a session to compare it with the previous run. Compare the same scope: older sessions without coverage records may show unreviewed findings as resolved.
+
+| Bucket | Meaning |
+|---|---|
+| New | Only the later run reported it. |
+| Persisting | Both runs reported it. |
+| Resolved | Only the earlier run reported it, and the later run did review that file. |
+| Not reviewed | Only the earlier run reported it, and the later run never looked at that file. Nobody re-checked it, so it is not resolved. |
+
+## Privacy
+
+Local session records can contain source code, prompts and responses. Restrict access to the storage directory and keep the viewer on localhost unless you intend to share the history.
+
+## Opening the browser
+
+```bash
+smort viewer --open=never
+```
+
+`--open=auto` · `--open=always` · `--open=never`
+
+> **DNS-rebinding protection.** The viewer checks the `Host` header
+> against a loopback allowlist (`localhost`, `127.0.0.1`, `::1`). A
+> concrete bind host (e.g. `--addr 192.168.1.10:5483`) is added
+> automatically, but **wildcard** binds (`:3000`, `0.0.0.0`, `::`) are
+> not — reaching the UI from a LAN IP or hostname then returns
+> `forbidden host`. To expose a wildcard bind, set
+> `SMORT_VIEWER_ALLOWED_HOSTS` to a comma-separated list of allowed
+> hostnames (e.g. `SMORT_VIEWER_ALLOWED_HOSTS=box.local,192.168.1.10`).
+
+[Advanced Configuration](../advanced-configuration/) · [CLI Reference](../cli-reference/)

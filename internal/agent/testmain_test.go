@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 alibaba/open-code-review Contributors
+
+package agent
+
+import (
+	"os"
+	"testing"
+
+	"github.com/smolboon/smort-code-review/internal/gitcmd"
+)
+
+func TestMain(m *testing.M) {
+	gitcmd.UnsetViewEnv()
+	_ = os.Unsetenv("SMORT_HOME")
+	tmp, err := os.MkdirTemp("", "ocr-test-*")
+	if err != nil {
+		panic(err)
+	}
+	_ = os.Setenv("HOME", tmp)
+	_ = os.Setenv("USERPROFILE", tmp)
+
+	code := m.Run()
+
+	_ = os.RemoveAll(tmp)
+	os.Exit(code)
+}
