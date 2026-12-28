@@ -1,11 +1,12 @@
 {
   "smort.activitybar.title": "Smort Code Review",
   "smort.sidebar.name": "Code Review",
-  "smort.review.start": "OCR: Start Code Review",
-  "smort.review.cancel": "OCR: Cancel Review",
-  "smort.config.open": "OCR: Open Configuration",
+  "smort.review.start": "Smort: Start Code Review",
+  "smort.review.cancel": "Smort: Cancel Review",
+  "smort.config.open": "Smort: Open Configuration",
   "smort.comment.apply": "Apply",
   "smort.comment.discard": "Discard",
   "smort.comment.falsePositive": "False Positive",
+  "smort.comment.copyAgentPrompt": "Copy Prompt for AI Agents",
   "smort.description": "AI Code Review — powered by smort-code-review CLI"
 }

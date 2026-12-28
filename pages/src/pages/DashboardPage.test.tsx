@@ -17,15 +17,28 @@ describe('DashboardPage', () => {
   it('displays live control plane health and updates .smort.yaml, learnings, and routing tabs', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
-          status: 'ok',
-          service: 'smort-code-review',
-          public_url: 'https://smort-code-review.vercel.app',
-          webhook_configured: true,
-          worker_driver: 'fly',
-        }),
+      vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/api/v1/validate')) {
+          return {
+            ok: true,
+            json: async () => ({
+              valid: true,
+              errors: [],
+              summary: { profile: 'chill', effort: 'medium', enabled_tools: ['gitleaks', 'semgrep'] },
+            }),
+          };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            status: 'ok',
+            service: 'smort-code-review',
+            public_url: 'https://smort-code-review.vercel.app',
+            webhook_configured: true,
+            worker_driver: 'fly',
+          }),
+        };
       })
     );
 
@@ -42,11 +55,16 @@ describe('DashboardPage', () => {
       expect(screen.getByText('Configured')).toBeInTheDocument();
       expect(screen.getByText('fly')).toBeInTheDocument();
     });
+    expect(screen.getByRole('button', { name: 'Create GitHub App in 1 Click' })).toBeInTheDocument();
 
-    // Switch to .smort.yaml Studio and toggle profile to chill.
+    // Switch to .smort.yaml Studio, toggle profile to chill, and run live validation.
     await user.click(screen.getByRole('tab', { name: '.smort.yaml Studio' }));
     await user.selectOptions(screen.getByLabelText('Review Profile'), 'chill');
     expect(screen.getByTestId('generated-smort-yaml').textContent).toContain('profile: chill');
+    await user.click(screen.getByRole('button', { name: 'Validate Live' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('yaml-validation-status').textContent).toContain('Valid .smort.yaml');
+    });
 
     // Switch to Learnings Manager and add + remove a learning.
     await user.click(screen.getByRole('tab', { name: 'Learnings Manager' }));
@@ -56,7 +74,7 @@ describe('DashboardPage', () => {
 
     // Switch to LLM Router & Workers tab.
     await user.click(screen.getByRole('tab', { name: 'LLM Router & Workers' }));
-    await user.selectOptions(screen.getByLabelText('Worker Compute Driver'), 'fly');
-    expect(screen.getByTestId('routing-env-snippet').textContent).toContain('FLY_WORKER_APP=smort-workers');
+    await user.selectOptions(screen.getByLabelText('Worker Compute Driver'), 'server-forward');
+    expect(screen.getByTestId('routing-env-snippet').textContent).toContain('SMORT_SERVER_URL=');
   });
 });

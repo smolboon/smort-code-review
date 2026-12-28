@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 smolboon / smort-code-review Contributors
+
+# Ephemeral GitHub Actions worker receiver for Smort webhook control plane dispatches.
+# Triggered by Vercel (/api/webhooks/github) or smort-server when SMORT_WORKER_DRIVER=github-actions.
+name: Smort Webhook Worker
+
+on:
+  repository_dispatch:
+    types: [smort_review_job]
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+  issues: write
+
+concurrency:
+  group: smort-worker-pr-${{ github.event.client_payload.pr_number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  run-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container:
+      image: golang:1.26.12
+      options: --cpus=2
+    steps:
+      - name: Checkout Smort runtime
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      - name: Trust workspace
+        run: git config --global --replace-all safe.directory '*'
+
+      - name: Execute smort-worker job
+        env:
+          SMORT_JOB_JSON: ${{ toJson(github.event.client_payload) }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SMORT_LLM_URL: ${{ secrets.SMORT_LLM_URL }}
+          SMORT_LLM_AUTH_TOKEN: ${{ secrets.SMORT_LLM_AUTH_TOKEN }}
+          SMORT_LLM_MODEL: ${{ secrets.SMORT_LLM_MODEL }}
+          SMORT_LLM_USE_ANTHROPIC: ${{ secrets.SMORT_LLM_USE_ANTHROPIC }}
+        run: |
+          if [ -z "${SMORT_LLM_AUTH_TOKEN:-}" ] && [ "${{ github.event.client_payload.kind }}" != "resolve" ] && [ "${{ github.event.client_payload.kind }}" != "remember" ]; then
+            echo "::warning::SMORT_LLM_AUTH_TOKEN secret is not configured; worker will run summary/non-LLM tasks only."
+          fi
+          go run ./cmd/smort-worker

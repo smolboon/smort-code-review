@@ -252,3 +252,42 @@ func TestPublishReviewCreatesFreshSummaryAndHandlesNilClient(t *testing.T) {
 		t.Fatalf("UpdateCheckRun = (%+v, %v)", cr, err)
 	}
 }
+
+func TestClientPRFilesRepliesAndReactions(t *testing.T) {
+	var seenPaths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenPaths = append(seenPaths, r.Method+" "+r.URL.Path)
+		switch {
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/pulls/5/files"):
+			_ = json.NewEncoder(w).Encode([]PullRequestFile{{Filename: "main.go", Status: "modified", Additions: 3, Deletions: 1, Patch: "@@ -1 +1 @@"}})
+		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/pulls/5/comments/10/replies"):
+			_ = json.NewEncoder(w).Encode(ReviewComment{ID: 11, Body: "replied"})
+		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/reactions"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 1})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	client := NewClient("tok")
+	client.BaseURL = srv.URL
+
+	files, err := client.ListPullRequestFiles(context.Background(), "o", "r", 5)
+	if err != nil || len(files) != 1 || files[0].Filename != "main.go" {
+		t.Fatalf("ListPullRequestFiles = (%+v, %v)", files, err)
+	}
+	reply, err := client.ReplyToReviewComment(context.Background(), "o", "r", 5, 10, "replied")
+	if err != nil || reply.ID != 11 {
+		t.Fatalf("ReplyToReviewComment = (%+v, %v)", reply, err)
+	}
+	if err := client.AddIssueCommentReaction(context.Background(), "o", "r", 20, "eyes"); err != nil {
+		t.Fatalf("AddIssueCommentReaction: %v", err)
+	}
+	if err := client.AddReviewCommentReaction(context.Background(), "o", "r", 10, "eyes"); err != nil {
+		t.Fatalf("AddReviewCommentReaction: %v", err)
+	}
+	if len(seenPaths) != 4 {
+		t.Fatalf("expected 4 API requests, got %v", seenPaths)
+	}
+}

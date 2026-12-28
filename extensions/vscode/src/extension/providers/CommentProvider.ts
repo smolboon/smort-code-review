@@ -13,6 +13,7 @@ import {
   CommentAnchorDeps,
   SidebarOnlyReason,
 } from './commentAnchor';
+import { buildAgentPrompt } from './agentPrompt';
 
 export class CommentProvider {
   private controller: vscode.CommentController;
@@ -175,6 +176,13 @@ export class CommentProvider {
 
   discard(index: number): void { this.setStatus(index, 'discarded'); }
   falsePositive(index: number): void { this.setStatus(index, 'falsePositive'); }
+
+  async copyAgentPrompt(index: number): Promise<void> {
+    const c = this.comments[index];
+    if (!c) return;
+    await vscode.env.clipboard.writeText(buildAgentPrompt(c));
+    vscode.window.showInformationMessage(`Copied AI Agent prompt for ${c.path}`);
+  }
 
   private setStatus(index: number, status: CommentStatus): void {
     this.status.set(index, status);

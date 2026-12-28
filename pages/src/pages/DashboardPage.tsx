@@ -27,8 +27,38 @@ interface StudioLearning {
 }
 
 const LEARNINGS_STORAGE_KEY = 'smort.dashboard.learnings.v1';
-const SCHEMA_URL = 'https://smort-code-review.vercel.app/schema/smort.v2.json';
-const WEBHOOK_URL = 'https://smort-code-review.vercel.app/api/webhooks/github';
+const PUBLIC_URL = 'https://smort-code-review.vercel.app';
+const SCHEMA_URL = `${PUBLIC_URL}/schema/smort.v2.json`;
+const WEBHOOK_URL = `${PUBLIC_URL}/api/webhooks/github`;
+
+const GITHUB_APP_MANIFEST_JSON = JSON.stringify({
+  name: 'Smort Code Review',
+  url: PUBLIC_URL,
+  hook_attributes: {
+    url: WEBHOOK_URL,
+    active: true,
+  },
+  redirect_url: `${PUBLIC_URL}/app`,
+  public: true,
+  default_permissions: {
+    pull_requests: 'write',
+    checks: 'write',
+    contents: 'read',
+    issues: 'write',
+    metadata: 'read',
+  },
+  default_events: ['pull_request', 'issue_comment', 'pull_request_review_comment'],
+});
+
+interface ValidationResult {
+  valid: boolean;
+  errors: string[];
+  summary?: {
+    profile: string;
+    effort: string;
+    enabled_tools: string[];
+  };
+}
 
 const ANALYZER_KEYS = [
   'ast_grep',
@@ -123,6 +153,8 @@ const DashboardPage: React.FC = () => {
   const [docstrings, setDocstrings] = useState(true);
   const [unitTests, setUnitTests] = useState(true);
   const [tone, setTone] = useState('Be direct, concrete, and concise. Prioritize correctness and security.');
+  const [validation, setValidation] = useState<ValidationResult | null>(null);
+  const [validating, setValidating] = useState(false);
   const [tools, setTools] = useState<Record<AnalyzerKey, boolean>>({
     ast_grep: true,
     gitleaks: true,
@@ -150,7 +182,7 @@ const DashboardPage: React.FC = () => {
   const [fastModel, setFastModel] = useState('claude-haiku-4-5');
   const [frontierModel, setFrontierModel] = useState('claude-opus-4-6');
   const [dailyQuota, setDailyQuota] = useState('2000000');
-  const [workerDriver, setWorkerDriver] = useState<'github-actions' | 'fly' | 'cloudrun'>('github-actions');
+  const [workerDriver, setWorkerDriver] = useState<'github-actions' | 'fly' | 'cloudrun' | 'server-forward'>('github-actions');
 
   useEffect(() => {
     let active = true;
@@ -258,11 +290,34 @@ knowledge_base:
       lines.push('FLY_WORKER_APP=smort-workers', 'FLY_API_TOKEN=<fly-token>');
     } else if (workerDriver === 'cloudrun') {
       lines.push('CLOUDRUN_JOB_RUN_URL=https://<region>-run.googleapis.com/v2/projects/<project>/locations/<region>/jobs/smort-worker:run');
+    } else if (workerDriver === 'server-forward') {
+      lines.push('SMORT_SERVER_URL=https://smort.internal.example.com', 'SMORT_SERVER_TOKEN=<shared-bearer-token>');
     } else {
       lines.push('SMORT_GITHUB_DISPATCH_TOKEN=<github-installation-or-pat>');
     }
     return lines.join('\n');
   }, [routingMode, byokProvider, fastModel, frontierModel, dailyQuota, workerDriver]);
+
+  const handleValidateLive = async () => {
+    setValidating(true);
+    setValidation(null);
+    try {
+      const res = await fetch('/api/v1/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ yaml: generatedYAML }),
+      });
+      const data = (await res.json()) as ValidationResult;
+      setValidation(data);
+    } catch (err: unknown) {
+      setValidation({
+        valid: false,
+        errors: [err instanceof Error ? err.message : 'Validation request failed'],
+      });
+    } finally {
+      setValidating(false);
+    }
+  };
 
   const handleCopy = async (text: string, label: string) => {
     await copyText(text);
@@ -389,10 +444,22 @@ knowledge_base:
                 Point a GitHub App webhook directly to this Vercel deployment — zero custom domain required.
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginBottom: 16 }}>
+                <form
+                  method="post"
+                  action="https://github.com/settings/apps/new"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ display: 'inline-block' }}
+                >
+                  <input type="hidden" name="manifest" value={GITHUB_APP_MANIFEST_JSON} />
+                  <button type="submit" style={buttonStyle}>
+                    Create GitHub App in 1 Click
+                  </button>
+                </form>
                 <code style={{ background: '#050505', border: '1px solid rgba(255,255,255,0.16)', borderRadius: 8, padding: '10px 14px', fontSize: 13 }}>
                   {WEBHOOK_URL}
                 </code>
-                <button type="button" style={buttonStyle} onClick={() => handleCopy(WEBHOOK_URL, 'Webhook URL')}>
+                <button type="button" style={secondaryButtonStyle} onClick={() => handleCopy(WEBHOOK_URL, 'Webhook URL')}>
                   Copy Webhook URL
                 </button>
                 <button type="button" style={secondaryButtonStyle} onClick={() => handleCopy(SCHEMA_URL, 'JSON Schema URL')}>
@@ -479,12 +546,36 @@ knowledge_base:
             </div>
 
             <div style={cardStyle}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
                 <h2 style={{ margin: 0, fontSize: 20 }}>Generated .smort.yaml</h2>
-                <button type="button" style={buttonStyle} onClick={() => handleCopy(generatedYAML, '.smort.yaml')}>
-                  Copy YAML
-                </button>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type="button" style={secondaryButtonStyle} onClick={handleValidateLive} disabled={validating}>
+                    {validating ? 'Validating...' : 'Validate Live'}
+                  </button>
+                  <button type="button" style={buttonStyle} onClick={() => handleCopy(generatedYAML, '.smort.yaml')}>
+                    Copy YAML
+                  </button>
+                </div>
               </div>
+              {validation && (
+                <div
+                  role="status"
+                  data-testid="yaml-validation-status"
+                  style={{
+                    marginBottom: 12,
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    fontSize: 13,
+                    background: validation.valid ? 'rgba(74, 222, 128, 0.12)' : 'rgba(248, 113, 113, 0.14)',
+                    border: validation.valid ? '1px solid rgba(74, 222, 128, 0.4)' : '1px solid rgba(248, 113, 113, 0.4)',
+                    color: validation.valid ? '#86efac' : '#fca5a5',
+                  }}
+                >
+                  {validation.valid
+                    ? `Valid .smort.yaml (${validation.summary?.profile ?? profile} / ${validation.summary?.effort ?? effort}, ${validation.summary?.enabled_tools.length ?? 0} analyzers enabled)`
+                    : `Invalid: ${validation.errors.join('; ')}`}
+                </div>
+              )}
               <pre
                 data-testid="generated-smort-yaml"
                 style={{
@@ -623,10 +714,16 @@ knowledge_base:
                 </label>
                 <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
                   <span>Worker Compute Driver</span>
-                  <select aria-label="Worker Compute Driver" value={workerDriver} onChange={(e) => setWorkerDriver(e.target.value as 'github-actions' | 'fly' | 'cloudrun')} style={inputStyle}>
+                  <select
+                    aria-label="Worker Compute Driver"
+                    value={workerDriver}
+                    onChange={(e) => setWorkerDriver(e.target.value as 'github-actions' | 'fly' | 'cloudrun' | 'server-forward')}
+                    style={inputStyle}
+                  >
                     <option value="github-actions">GitHub Actions (repository_dispatch, zero extra infra)</option>
                     <option value="fly">Fly.io Machines (scale-to-zero ephemeral containers)</option>
                     <option value="cloudrun">Google Cloud Run Jobs (scale-to-zero)</option>
+                    <option value="server-forward">Self-Hosted smort-server Forward (Kubernetes / Docker)</option>
                   </select>
                 </label>
               </div>

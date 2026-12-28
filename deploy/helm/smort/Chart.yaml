@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 smolboon / smort-code-review Contributors
+
+apiVersion: v2
+name: smort
+description: Self-hosted Smort Code Review GitHub App webhook control plane and worker dispatcher
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://smort-code-review.vercel.app
+sources:
+  - https://github.com/smolboon/smort-code-review
+maintainers:
+  - name: smolboon
+    url: https://github.com/smolboon

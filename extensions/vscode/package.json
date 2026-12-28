@@ -64,6 +64,10 @@
       {
         "command": "smort.comment.falsePositive",
         "title": "%smort.comment.falsePositive%"
+      },
+      {
+        "command": "smort.comment.copyAgentPrompt",
+        "title": "%smort.comment.copyAgentPrompt%"
       }
     ],
     "menus": {
@@ -77,6 +81,11 @@
           "command": "smort.comment.discard",
           "group": "navigation@2",
           "when": "commentController == smort-review && commentThread =~ /^pending/"
+        },
+        {
+          "command": "smort.comment.copyAgentPrompt",
+          "group": "navigation@3",
+          "when": "commentController == smort-review"
         }
       ]
     },

@@ -211,6 +211,53 @@ type ReviewThread struct {
 	RootIsBotApp bool
 }
 
+// PullRequestFile describes one changed file returned by GitHub's PR files endpoint.
+type PullRequestFile struct {
+	Filename         string `json:"filename"`
+	PreviousFilename string `json:"previous_filename,omitempty"`
+	Status           string `json:"status"`
+	Additions        int    `json:"additions"`
+	Deletions        int    `json:"deletions"`
+	Patch            string `json:"patch,omitempty"`
+}
+
+// ListPullRequestFiles fetches changed files and patches on a pull request.
+func (c *Client) ListPullRequestFiles(ctx context.Context, owner, repo string, prNumber int) ([]PullRequestFile, error) {
+	var all []PullRequestFile
+	for page := 1; page <= 5; page++ {
+		url := fmt.Sprintf("%s/repos/%s/%s/pulls/%d/files?per_page=100&page=%d", c.baseURL(), owner, repo, prNumber, page)
+		var batch []PullRequestFile
+		if err := c.doJSON(ctx, http.MethodGet, url, nil, &batch); err != nil {
+			return nil, err
+		}
+		all = append(all, batch...)
+		if len(batch) < 100 {
+			break
+		}
+	}
+	return all, nil
+}
+
+// ReplyToReviewComment posts a reply directly inside an existing PR inline review thread.
+func (c *Client) ReplyToReviewComment(ctx context.Context, owner, repo string, prNumber int, commentID int64, body string) (ReviewComment, error) {
+	url := fmt.Sprintf("%s/repos/%s/%s/pulls/%d/comments/%d/replies", c.baseURL(), owner, repo, prNumber, commentID)
+	var res ReviewComment
+	err := c.doJSON(ctx, http.MethodPost, url, map[string]string{"body": body}, &res)
+	return res, err
+}
+
+// AddIssueCommentReaction adds an emoji reaction (e.g. "eyes", "+1") to an issue/PR comment.
+func (c *Client) AddIssueCommentReaction(ctx context.Context, owner, repo string, commentID int64, content string) error {
+	url := fmt.Sprintf("%s/repos/%s/%s/issues/comments/%d/reactions", c.baseURL(), owner, repo, commentID)
+	return c.doJSON(ctx, http.MethodPost, url, map[string]string{"content": content}, nil)
+}
+
+// AddReviewCommentReaction adds an emoji reaction to an inline PR review comment.
+func (c *Client) AddReviewCommentReaction(ctx context.Context, owner, repo string, commentID int64, content string) error {
+	url := fmt.Sprintf("%s/repos/%s/%s/pulls/comments/%d/reactions", c.baseURL(), owner, repo, commentID)
+	return c.doJSON(ctx, http.MethodPost, url, map[string]string{"content": content}, nil)
+}
+
 // ListIssueComments fetches top-level PR comments (up to 100 per page, capped at 5 pages).
 func (c *Client) ListIssueComments(ctx context.Context, owner, repo string, prNumber int) ([]IssueComment, error) {
 	var all []IssueComment

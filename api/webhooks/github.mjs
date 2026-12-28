@@ -6,6 +6,20 @@ import crypto from "node:crypto";
 const SUMMARY_MARKER = "<!-- smort-summary -->";
 const MENTION_HANDLES = ["@smort-review", "@smort"];
 
+const HELP_CHEATSHEET = [
+  "### Smort Code Review Commands",
+  "",
+  "- `@smort review` — Run an incremental review on new commits",
+  "- `@smort full review` — Run a full review across the PR",
+  "- `@smort summary` — Regenerate the PR walkthrough summary",
+  "- `@smort generate sequence diagram` — Refresh the Mermaid architecture diagram",
+  "- `@smort generate docstrings` — Suggest docstrings for changed code",
+  "- `@smort generate unit tests` — Suggest targeted unit tests",
+  "- `@smort remember <rule>` — Save a persistent repository convention",
+  "- `@smort resolve` — Resolve all open Smort review threads",
+  "- `@smort <question>` — Ask about this diff or inline thread",
+].join("\n");
+
 const COMMAND_RULES = [
   ["full review", "full_review"],
   ["generate sequence diagram", "generate_sequence_diagram"],
@@ -324,8 +338,40 @@ export async function dispatchJob(job, env = process.env, fetchImpl = globalThis
     return { driver: "cloudrun", receipt_id: data.name || job.id };
   }
 
+  if (driver === "server-forward") {
+    const serverUrl = (env.SMORT_SERVER_URL || "").replace(/\/+$/, "");
+    if (!serverUrl) throw new Error("SMORT_SERVER_URL is required for server-forward driver");
+    const headers = { "Content-Type": "application/json" };
+    if (env.SMORT_SERVER_TOKEN) {
+      headers.Authorization = `Bearer ${env.SMORT_SERVER_TOKEN}`;
+    }
+    const res = await fetchImpl(`${serverUrl}/api/jobs`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(job),
+    });
+    if (!res.ok) throw new Error(`server-forward dispatch HTTP ${res.status}`);
+    const data = await res.json().catch(() => ({}));
+    return { driver: "server-forward", receipt_id: data.id || job.id, queued: true };
+  }
+
   if (driver === "github-actions") {
     const token = env.SMORT_GITHUB_DISPATCH_TOKEN || env.GITHUB_TOKEN;
+    if (job.kind === "help" && token) {
+      const base = (env.SMORT_GITHUB_API_URL || "https://api.github.com").replace(/\/+$/, "");
+      const res = await fetchImpl(`${base}/repos/${job.owner}/${job.repo}/issues/${job.pr_number}/comments`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+          "X-GitHub-Api-Version": "2022-11-28",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ body: HELP_CHEATSHEET }),
+      });
+      if (!res.ok) throw new Error(`github help reply HTTP ${res.status}`);
+      return { driver: "vercel-inline", receipt_id: job.id, queued: false };
+    }
     if (!token) {
       return { driver: "github-actions", receipt_id: job.id, queued: false, note: "dispatch token not configured" };
     }

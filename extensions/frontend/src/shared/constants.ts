@@ -11,4 +11,5 @@ export const COMMANDS = {
   commentApply: 'smort.comment.apply',
   commentDiscard: 'smort.comment.discard',
   commentFalsePositive: 'smort.comment.falsePositive',
+  commentCopyAgentPrompt: 'smort.comment.copyAgentPrompt',
 } as const;

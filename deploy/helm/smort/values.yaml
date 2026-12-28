@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 smolboon / smort-code-review Contributors
+
+replicaCount: 2
+
+image:
+  repository: ghcr.io/smolboon/smort-server
+  tag: latest
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8080
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: smort.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+env:
+  SMORT_PUBLIC_URL: "https://smort-code-review.vercel.app"
+  SMORT_WORKER_DRIVER: "github-actions"
+  SMORT_WORKER_IMAGE: "ghcr.io/smolboon/smort-worker:latest"
+  SMORT_LLM_MODE: "byok"
+
+# Provide an existing Kubernetes Secret name to avoid storing credentials in Helm values.
+existingSecret: ""
+
+secrets:
+  SMORT_WEBHOOK_SECRET: ""
+  SMORT_GITHUB_APP_ID: ""
+  SMORT_GITHUB_APP_PRIVATE_KEY: ""
+  SMORT_GITHUB_DISPATCH_TOKEN: ""
+  SMORT_LLM_ENCRYPTION_KEY: ""
+  FLY_API_TOKEN: ""
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  fsGroup: 10001
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL

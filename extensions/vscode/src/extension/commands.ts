@@ -31,6 +31,10 @@ export function registerCommands(
     const i = idxOf(arg);
     if (i >= 0) comments.falsePositive(i);
   });
+  reg(COMMANDS.commentCopyAgentPrompt, (arg: vscode.CommentThread | number) => {
+    const i = idxOf(arg);
+    if (i >= 0) comments.copyAgentPrompt(i);
+  });
 
   return vscode.Disposable.from(...subs);
 }

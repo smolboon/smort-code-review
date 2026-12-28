@@ -126,7 +126,22 @@ test("dispatchJob supports fly, cloudrun, and github-actions drivers", async () 
   );
   assert.equal(ghaRec.driver, "github-actions");
   assert.equal(ghaRec.queued, true);
-  assert.equal(seen.length, 3);
+
+  const fwdRec = await dispatchJob(
+    job,
+    { SMORT_WORKER_DRIVER: "server-forward", SMORT_SERVER_URL: "https://smort.internal", SMORT_SERVER_TOKEN: "tok" },
+    mockFetch
+  );
+  assert.equal(fwdRec.driver, "server-forward");
+  assert.equal(fwdRec.queued, true);
+
+  const helpRec = await dispatchJob(
+    { ...job, kind: "help" },
+    { SMORT_WORKER_DRIVER: "github-actions", GITHUB_TOKEN: "ghp" },
+    mockFetch
+  );
+  assert.equal(helpRec.driver, "vercel-inline");
+  assert.equal(seen.length, 5);
 });
 
 test("POST handler fails closed when unconfigured and rejects invalid signature", async () => {

@@ -15,24 +15,18 @@ import (
 	"os"
 	"strings"
 
-	"github.com/smolboon/smort-code-review/internal/chat"
 	"github.com/smolboon/smort-code-review/internal/controlplane"
 	"github.com/smolboon/smort-code-review/internal/githubpub"
 	"github.com/smolboon/smort-code-review/internal/knowledge"
 	"github.com/smolboon/smort-code-review/internal/llm"
-	"github.com/smolboon/smort-code-review/internal/prrender"
+	"github.com/smolboon/smort-code-review/internal/worker"
 )
-
-type workerDeps struct {
-	GitHubClient *githubpub.Client
-	LLMClient    llm.LLMClient
-	Model        string
-	Learnings    *knowledge.Store
-}
 
 func main() {
 	var jobFile string
+	var repoDir string
 	flag.StringVar(&jobFile, "job-file", "", "path to JSON job file (defaults to SMORT_JOB_JSON or stdin)")
+	flag.StringVar(&repoDir, "repo-dir", "", "optional pre-checked-out repository path (skips git clone when set)")
 	flag.Parse()
 
 	job, err := loadJob(jobFile, os.Getenv("SMORT_JOB_JSON"), os.Stdin)
@@ -53,18 +47,28 @@ func main() {
 	}
 
 	var llmClient llm.LLMClient
-	var modelName string
+	var modelName, providerName string
 	if ep, epErr := llm.ResolveEndpointWithOptions("", llm.ResolveOptions{Context: context.Background()}); epErr == nil {
 		llmClient = llm.NewLLMClient(ep, nil, nil)
 		modelName = ep.Model
+		providerName = ep.Provider
 	}
 
+	cloneURL := strings.TrimSpace(os.Getenv("SMORT_CLONE_URL"))
+	if cloneURL == "" {
+		cloneURL = fmt.Sprintf("https://github.com/%s/%s.git", job.Owner, job.Repo)
+	}
 	learningsStore, _ := knowledge.OpenDefault()
-	if err := executeJob(context.Background(), job, workerDeps{
+
+	if err := worker.Execute(context.Background(), job, worker.Deps{
 		GitHubClient: ghClient,
 		LLMClient:    llmClient,
 		Model:        modelName,
+		Provider:     providerName,
 		Learnings:    learningsStore,
+		RepoDir:      repoDir,
+		CloneURL:     cloneURL,
+		GitToken:     token,
 	}); err != nil {
 		log.Fatalf("smort-worker job %s (%s) failed: %v", job.ID, job.Kind, err)
 	}
@@ -94,125 +98,4 @@ func loadJob(jobFile, envJSON string, stdin io.Reader) (controlplane.Job, error)
 		return controlplane.Job{}, fmt.Errorf("job requires owner, repo, and pr_number")
 	}
 	return job, nil
-}
-
-func executeJob(ctx context.Context, job controlplane.Job, deps workerDeps) error {
-	if deps.GitHubClient == nil {
-		return fmt.Errorf("GitHub client is required")
-	}
-
-	switch job.Kind {
-	case controlplane.JobResolve:
-		return handleResolveJob(ctx, job, deps.GitHubClient)
-	case controlplane.JobRemember:
-		rule := strings.TrimSpace(job.Prompt)
-		if rule == "" {
-			_, err := deps.GitHubClient.CreateIssueComment(ctx, job.Owner, job.Repo, job.PRNumber,
-				"Usage: `@smort remember <convention or rule>` to store a team learning for future reviews.")
-			return err
-		}
-		if deps.Learnings != nil {
-			_, _ = deps.Learnings.Add(knowledge.Learning{
-				Scope:  knowledge.ScopeRepo,
-				Repo:   job.Owner + "/" + job.Repo,
-				Rule:   rule,
-				Source: "remember_cmd",
-			})
-		}
-		_, err := deps.GitHubClient.CreateIssueComment(ctx, job.Owner, job.Repo, job.PRNumber,
-			fmt.Sprintf("🧠 **Learning recorded for `%s/%s`:**\n\n> %s", job.Owner, job.Repo, rule))
-		return err
-	case controlplane.JobChat:
-		res, err := chat.Respond(ctx, deps.LLMClient, chat.ChatRequest{
-			Model:    deps.Model,
-			PRTitle:  job.PRTitle,
-			PRBody:   job.PRBody,
-			FilePath: job.CommentPath,
-			DiffHunk: job.DiffHunk,
-			Question: job.Prompt,
-		})
-		if err != nil {
-			return err
-		}
-		if res.ExtractedLearning != nil && deps.Learnings != nil {
-			_, _ = deps.Learnings.Add(knowledge.Learning{
-				Scope:    res.ExtractedLearning.Scope,
-				Repo:     job.Owner + "/" + job.Repo,
-				PathGlob: res.ExtractedLearning.PathGlob,
-				Rule:     res.ExtractedLearning.Rule,
-				Source:   "pr_reply",
-			})
-		}
-		_, err = deps.GitHubClient.CreateIssueComment(ctx, job.Owner, job.Repo, job.PRNumber, res.Reply)
-		return err
-	case controlplane.JobGenerateDocstrings, controlplane.JobGenerateUnitTests:
-		kind := chat.TouchDocstrings
-		if job.Kind == controlplane.JobGenerateUnitTests {
-			kind = chat.TouchUnitTests
-		}
-		snippet := chat.ChangedFileSnippet{Path: job.CommentPath, Diff: job.DiffHunk}
-		if snippet.Path == "" {
-			snippet.Path = "pull-request.diff"
-		}
-		res, err := chat.GenerateFinishingTouch(ctx, deps.LLMClient, chat.FinishingTouchRequest{
-			Model:   deps.Model,
-			Kind:    kind,
-			PRTitle: job.PRTitle,
-			Files:   []chat.ChangedFileSnippet{snippet},
-		})
-		if err != nil {
-			return err
-		}
-		_, err = deps.GitHubClient.CreateIssueComment(ctx, job.Owner, job.Repo, job.PRNumber, res.Markdown)
-		return err
-	case controlplane.JobReview, controlplane.JobFullReview, controlplane.JobSummary, controlplane.JobGenerateDiagram:
-		_, err := githubpub.PublishReview(ctx, deps.GitHubClient, githubpub.PublishRequest{
-			Owner:    job.Owner,
-			Repo:     job.Repo,
-			PRNumber: job.PRNumber,
-			HeadSHA:  job.HeadSHA,
-			PR: prrender.PRMetadata{
-				Title:      job.PRTitle,
-				Body:       job.PRBody,
-				HeadSHA:    job.HeadSHA,
-				BaseBranch: job.BaseRef,
-			},
-			PublishCheckRun: job.HeadSHA != "",
-		})
-		if err != nil {
-			return err
-		}
-		if job.CheckRunID > 0 {
-			_, _ = deps.GitHubClient.UpdateCheckRun(ctx, job.Owner, job.Repo, job.CheckRunID, githubpub.CheckRunRequest{
-				Status:     "completed",
-				Conclusion: "success",
-				Output: &githubpub.CheckRunOutput{
-					Title:   "Smort review completed",
-					Summary: fmt.Sprintf("Completed `%s` job `%s` for PR #%d.", job.Kind, job.ID, job.PRNumber),
-				},
-			})
-		}
-		return nil
-	default:
-		return fmt.Errorf("unsupported job kind %q", job.Kind)
-	}
-}
-
-func handleResolveJob(ctx context.Context, job controlplane.Job, client *githubpub.Client) error {
-	threads, err := client.ListReviewThreads(ctx, job.Owner, job.Repo, job.PRNumber)
-	if err != nil {
-		return err
-	}
-	resolved := 0
-	for _, th := range threads {
-		if th.IsResolved || !strings.Contains(th.RootBody, prrender.CommentMarkerPrefix) {
-			continue
-		}
-		if err := client.ResolveReviewThread(ctx, th.ID); err == nil {
-			resolved++
-		}
-	}
-	_, err = client.CreateIssueComment(ctx, job.Owner, job.Repo, job.PRNumber,
-		fmt.Sprintf("✅ Resolved **%d** open Smort review thread(s).", resolved))
-	return err
 }
