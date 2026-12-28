@@ -21,9 +21,11 @@ import (
 	"github.com/smolboon/smort-code-review/internal/config/smortyaml"
 	"github.com/smolboon/smort-code-review/internal/config/toolsconfig"
 	"github.com/smolboon/smort-code-review/internal/diff"
+	"github.com/smolboon/smort-code-review/internal/knowledge"
 	"github.com/smolboon/smort-code-review/internal/llm"
 	"github.com/smolboon/smort-code-review/internal/mcp"
 	"github.com/smolboon/smort-code-review/internal/model"
+	"github.com/smolboon/smort-code-review/internal/prrender"
 	"github.com/smolboon/smort-code-review/internal/session"
 	"github.com/smolboon/smort-code-review/internal/telemetry"
 	"github.com/smolboon/smort-code-review/internal/tool"
@@ -58,6 +60,8 @@ type reviewOptions struct {
 	effort                  string
 	profile                 string
 	noAnalyzers             bool
+	plain                   bool
+	promptOnly              bool
 	plan                    bool
 	noFilter                bool
 	preview                 bool
@@ -263,6 +267,14 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		analyzerConfig = repoYAML.Reviews.Tools
 	}
 
+	var learningsStore *knowledge.Store
+	learningsOptOut := repoYAML != nil && repoYAML.KnowledgeBase.OptOut != nil && *repoYAML.KnowledgeBase.OptOut
+	if !learningsOptOut {
+		if ls, lErr := knowledge.OpenDefault(); lErr == nil {
+			learningsStore = ls
+		}
+	}
+
 	llmIdentity := &jsonLLMIdentity{
 		Provider: rt.Provider,
 		Model:    rt.Model,
@@ -341,6 +353,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		Guidelines:            guidelineSet,
 		AnalyzerRunner:        analyzerRunner,
 		AnalyzerConfig:        analyzerConfig,
+		Learnings:             learningsStore,
 	})
 
 	closeRaw := bindRawWriter(rt.RawHolder, cc.RepoDir, ag.Session())
@@ -413,7 +426,20 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	var emitErr error
 	emitted := manifest != nil || runErr == nil || opts.analysis
 	if emitted {
-		emitErr = emitRunResult(runCtx, resultProvider, comments, startTime, opts.outputFormat, opts.audience, q, llmIdentity, out, retryReport)
+		switch {
+		case opts.promptOnly:
+			q.Restore()
+			resolvedComments := inCommentSeverityOrder(comments, diff.ResolveLineNumbers(comments, resultProvider.Diffs()))
+			emitPromptOnlyComments(resolvedComments, out)
+			emitErr = writeOutError(out)
+		case opts.plain:
+			q.Restore()
+			resolvedComments := inCommentSeverityOrder(comments, diff.ResolveLineNumbers(comments, resultProvider.Diffs()))
+			emitPlainComments(resolvedComments, out)
+			emitErr = writeOutError(out)
+		default:
+			emitErr = emitRunResult(runCtx, resultProvider, comments, startTime, opts.outputFormat, opts.audience, q, llmIdentity, out, retryReport)
+		}
 		if emitErr != nil {
 			emitErr = fmt.Errorf("emit review result: %w", emitErr)
 		} else {
@@ -443,6 +469,46 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		return errors.Join(resultErr, emitErr)
 	}
 	return emitErr
+}
+
+func emitPlainComments(comments []model.LlmComment, out io.Writer) {
+	if len(comments) == 0 {
+		fmt.Fprintln(out, "No issues found.")
+		return
+	}
+	for _, c := range comments {
+		loc := c.Path
+		if c.StartLine > 0 {
+			if c.EndLine > c.StartLine {
+				loc = fmt.Sprintf("%s:%d-%d", c.Path, c.StartLine, c.EndLine)
+			} else {
+				loc = fmt.Sprintf("%s:%d", c.Path, c.StartLine)
+			}
+		}
+		sev := c.Severity
+		if sev == "" {
+			sev = "medium"
+		}
+		cat := c.Category
+		if cat == "" {
+			cat = "other"
+		}
+		line := strings.ReplaceAll(strings.TrimSpace(c.Content), "\n", " ")
+		fmt.Fprintf(out, "%s [%s/%s] %s\n", loc, sev, cat, line)
+	}
+}
+
+func emitPromptOnlyComments(comments []model.LlmComment, out io.Writer) {
+	if len(comments) == 0 {
+		fmt.Fprintln(out, "No issues found.")
+		return
+	}
+	for i, c := range comments {
+		if i > 0 {
+			fmt.Fprintln(out, "\n---")
+		}
+		fmt.Fprintln(out, prrender.BuildAIAgentPrompt(c))
+	}
 }
 
 // resolveMaxTools applies --max-tools as a cap rather than a floor: an

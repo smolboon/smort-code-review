@@ -13,6 +13,7 @@ import (
 	"github.com/smolboon/smort-code-review/internal/analyzers"
 	"github.com/smolboon/smort-code-review/internal/config/guidelines"
 	"github.com/smolboon/smort-code-review/internal/config/smortyaml"
+	"github.com/smolboon/smort-code-review/internal/knowledge"
 	"github.com/smolboon/smort-code-review/internal/model"
 )
 
@@ -26,6 +27,19 @@ func TestResolveGroupGuidanceMergesProfileGuidelinesAndStaticFindings(t *testing
 		t.Fatalf("Discover: %v", err)
 	}
 
+	learnStore, err := knowledge.Open(filepath.Join(repo, "learnings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := learnStore.Add(knowledge.Learning{
+		Scope:    knowledge.ScopeRepo,
+		Repo:     "smolboon/demo",
+		PathGlob: "api/**/*.go",
+		Rule:     "API handlers must enforce per-route rate limits.",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	ag := &Agent{
 		args: Args{
 			RepoDir:          repo,
@@ -33,6 +47,8 @@ func TestResolveGroupGuidanceMergesProfileGuidelinesAndStaticFindings(t *testing
 			AISlopDetection:  true,
 			ToneInstructions: "Be concise.",
 			Guidelines:       gs,
+			Learnings:        learnStore,
+			RepoSlug:         "smolboon/demo",
 		},
 		staticFindings: []analyzers.Finding{
 			{
@@ -63,6 +79,8 @@ func TestResolveGroupGuidanceMergesProfileGuidelinesAndStaticFindings(t *testing
 		"AI-Generated Code Quality Checks",
 		"Be concise.",
 		"Use context.Context on all IO.",
+		"<team_learnings>",
+		"enforce per-route rate limits",
 		"<static_analysis_findings>",
 		"Hardcoded API key",
 	} {

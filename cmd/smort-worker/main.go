@@ -18,6 +18,7 @@ import (
 	"github.com/smolboon/smort-code-review/internal/chat"
 	"github.com/smolboon/smort-code-review/internal/controlplane"
 	"github.com/smolboon/smort-code-review/internal/githubpub"
+	"github.com/smolboon/smort-code-review/internal/knowledge"
 	"github.com/smolboon/smort-code-review/internal/llm"
 	"github.com/smolboon/smort-code-review/internal/prrender"
 )
@@ -26,6 +27,7 @@ type workerDeps struct {
 	GitHubClient *githubpub.Client
 	LLMClient    llm.LLMClient
 	Model        string
+	Learnings    *knowledge.Store
 }
 
 func main() {
@@ -57,10 +59,12 @@ func main() {
 		modelName = ep.Model
 	}
 
+	learningsStore, _ := knowledge.OpenDefault()
 	if err := executeJob(context.Background(), job, workerDeps{
 		GitHubClient: ghClient,
 		LLMClient:    llmClient,
 		Model:        modelName,
+		Learnings:    learningsStore,
 	}); err != nil {
 		log.Fatalf("smort-worker job %s (%s) failed: %v", job.ID, job.Kind, err)
 	}
@@ -107,6 +111,14 @@ func executeJob(ctx context.Context, job controlplane.Job, deps workerDeps) erro
 				"Usage: `@smort remember <convention or rule>` to store a team learning for future reviews.")
 			return err
 		}
+		if deps.Learnings != nil {
+			_, _ = deps.Learnings.Add(knowledge.Learning{
+				Scope:  knowledge.ScopeRepo,
+				Repo:   job.Owner + "/" + job.Repo,
+				Rule:   rule,
+				Source: "remember_cmd",
+			})
+		}
 		_, err := deps.GitHubClient.CreateIssueComment(ctx, job.Owner, job.Repo, job.PRNumber,
 			fmt.Sprintf("🧠 **Learning recorded for `%s/%s`:**\n\n> %s", job.Owner, job.Repo, rule))
 		return err
@@ -121,6 +133,15 @@ func executeJob(ctx context.Context, job controlplane.Job, deps workerDeps) erro
 		})
 		if err != nil {
 			return err
+		}
+		if res.ExtractedLearning != nil && deps.Learnings != nil {
+			_, _ = deps.Learnings.Add(knowledge.Learning{
+				Scope:    res.ExtractedLearning.Scope,
+				Repo:     job.Owner + "/" + job.Repo,
+				PathGlob: res.ExtractedLearning.PathGlob,
+				Rule:     res.ExtractedLearning.Rule,
+				Source:   "pr_reply",
+			})
 		}
 		_, err = deps.GitHubClient.CreateIssueComment(ctx, job.Owner, job.Repo, job.PRNumber, res.Reply)
 		return err

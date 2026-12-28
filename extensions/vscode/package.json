@@ -79,7 +79,13 @@
           "when": "commentController == smort-review && commentThread =~ /^pending/"
         }
       ]
-    }
+    },
+    "yamlValidation": [
+      {
+        "fileMatch": [".smort.yaml", ".smort.yml"],
+        "url": "https://smort-code-review.vercel.app/schema/smort.v2.json"
+      }
+    ]
   },
   "scripts": {
     "compile": "webpack --mode development",

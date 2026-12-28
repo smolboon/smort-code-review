@@ -187,6 +187,12 @@ func validateReviewOptions(opts *reviewOptions) error {
 		}
 		opts.profile = p
 	}
+	if opts.plain && opts.promptOnly {
+		return fmt.Errorf("--plain and --prompt-only cannot be used together")
+	}
+	if opts.plain || opts.promptOnly {
+		opts.audience = "agent"
+	}
 	return nil
 }
 
@@ -247,6 +253,8 @@ func registerReviewFlags(cmd *cobra.Command, opts *reviewOptions) {
 	cmd.Flags().StringVar(&opts.profile, "profile", "", "review profile: chill | assertive (\"\" = .smort.yaml or default)")
 	cmd.RegisterFlagCompletionFunc("profile", completeEnum(smortyaml.ProfileChill, smortyaml.ProfileAssertive))
 	cmd.Flags().BoolVar(&opts.noAnalyzers, "no-analyzers", false, "skip deterministic static analyzers (ast-grep, gitleaks, linters) before LLM review")
+	cmd.Flags().BoolVar(&opts.plain, "plain", false, "emit concise ANSI-free plain-text findings (implies --audience agent)")
+	cmd.Flags().BoolVar(&opts.promptOnly, "prompt-only", false, "emit copyable AI agent fix prompts only for autonomous review-fix loops (implies --audience agent)")
 	cmd.Flags().BoolVar(&opts.plan, "plan", false, "allow review planning when needed; Smort may skip it for some groups")
 	cmd.Flags().BoolVar(&opts.noFilter, "no-filter", false, "keep all review comments without LLM post-filtering")
 	cmd.Flags().IntVar(&opts.analysisMaxTokensBudget, "analysis-max-tokens-budget", 0, "cap total input and output tokens for Analysis only (0 = unlimited)")

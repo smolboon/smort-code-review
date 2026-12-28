@@ -29,6 +29,7 @@ import (
 	"github.com/smolboon/smort-code-review/internal/config/template"
 	"github.com/smolboon/smort-code-review/internal/diff"
 	"github.com/smolboon/smort-code-review/internal/gitcmd"
+	"github.com/smolboon/smort-code-review/internal/knowledge"
 	"github.com/smolboon/smort-code-review/internal/llm"
 	"github.com/smolboon/smort-code-review/internal/llmloop"
 	"github.com/smolboon/smort-code-review/internal/model"
@@ -193,6 +194,12 @@ type Args struct {
 
 	// AnalyzerConfig controls which static analyzers AnalyzerRunner runs.
 	AnalyzerConfig smortyaml.ToolsConfig
+
+	// Learnings, when non-nil, supplies persistent team/repository review learnings.
+	Learnings *knowledge.Store
+
+	// RepoSlug identifies the repository (e.g. "owner/repo") for repo-scoped learning retrieval.
+	RepoSlug string
 }
 
 // RuntimeConfig captures the allowlisted, non-secret runtime settings that
@@ -1975,6 +1982,15 @@ func (a *Agent) resolveGroupGuidance(diffs []model.Diff) string {
 	if a.args.Guidelines != nil {
 		if guide := a.args.Guidelines.FormatForPaths(paths); guide != "" {
 			sections = append(sections, guide)
+		}
+	}
+	if a.args.Learnings != nil {
+		items := a.args.Learnings.Retrieve(knowledge.RetrieveQuery{
+			Repo:         a.args.RepoSlug,
+			ChangedPaths: paths,
+		})
+		if block := knowledge.FormatPromptContext(items); block != "" {
+			sections = append(sections, block)
 		}
 	}
 	if len(a.staticFindings) > 0 {

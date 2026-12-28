@@ -28,6 +28,7 @@ const navTabs = [
   { path: '/benchmark', labelKey: 'navbar.benchmark' },
   { path: '/docs', labelKey: 'navbar.docs' },
   { path: '/blog', labelKey: 'navbar.blog' },
+  { path: '/app', labelKey: 'navbar.dashboard' },
 ];
 
 const Navbar: React.FC = () => {

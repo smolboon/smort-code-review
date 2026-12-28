@@ -15,6 +15,7 @@ import NotFoundPage from './pages/NotFoundPage';
 const BenchmarkPage = React.lazy(() => import(/* webpackChunkName: "benchmark-page" */ './pages/BenchmarkPage'));
 const DocsPage = React.lazy(() => import(/* webpackChunkName: "docs-page" */ './pages/DocsPage'));
 const BlogPage = React.lazy(() => import(/* webpackChunkName: "blog-page" */ './pages/BlogPage'));
+const DashboardPage = React.lazy(() => import(/* webpackChunkName: "dashboard-page" */ './pages/DashboardPage'));
 
 const ScrollToTop: React.FC<{ pathname: string }> = ({ pathname }) => {
   useEffect(() => {
@@ -94,6 +95,7 @@ const App: React.FC = () => {
             <Route path="/docs/:slug" element={<DocsPage />} />
             <Route path="/blog" element={<BlogPage />} />
             <Route path="/blog/:slug" element={<BlogPage />} />
+            <Route path="/app/*" element={<DashboardPage />} />
             <Route path="*" element={<LandingPage><NotFoundPage /></LandingPage>} />
           </Routes>
         </Suspense>

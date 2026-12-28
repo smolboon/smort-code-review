@@ -297,7 +297,17 @@ smort config validate          # Strictly validate the repository's .smort.yaml
 smort config validate path.yml # Validate an explicit YAML file
 ```
 
-`smort review` also accepts `--profile chill|assertive` (overriding `reviews.profile`) and `--no-analyzers` (skipping local deterministic static analyzers).
+`smort review` also accepts `--profile chill|assertive` (overriding `reviews.profile`), `--no-analyzers` (skipping local deterministic static analyzers), `--plain` (ANSI-free plain findings), and `--prompt-only` (copyable AI Agent fix prompts for autonomous generate-review-fix loops).
+
+## `smort learnings` {#smort-learnings}
+
+Manage persistent team and repository review learnings stored in `~/.smort/learnings.json`:
+
+```bash
+smort learnings list
+smort learnings add "Always check rows.Err() after sql.Rows iteration" --scope repo --path "**/*.go"
+smort learnings rm lrn_0123456789ab
+```
 
 ## `smort pr` {#smort-pr}
 

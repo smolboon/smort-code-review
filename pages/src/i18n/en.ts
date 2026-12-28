@@ -8,6 +8,7 @@ export const en = {
   'navbar.benchmark': 'Benchmark',
   'navbar.docs': 'Docs',
   'navbar.blog': 'Blog',
+  'navbar.dashboard': 'Dashboard',
   'navbar.getStarted': 'Get Started',
 
   'common.copy': 'Copy',
