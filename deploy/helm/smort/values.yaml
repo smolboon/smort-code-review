@@ -4,7 +4,7 @@
 replicaCount: 2
 
 image:
-  repository: ghcr.io/smolboon/smort-server
+  repository: ghcr.io/smolboon/smort-code-review
   tag: latest
   pullPolicy: IfNotPresent
 
@@ -27,7 +27,7 @@ ingress:
 env:
   SMORT_PUBLIC_URL: "https://smort-code-review.vercel.app"
   SMORT_WORKER_DRIVER: "github-actions"
-  SMORT_WORKER_IMAGE: "ghcr.io/smolboon/smort-worker:latest"
+  SMORT_WORKER_IMAGE: "ghcr.io/smolboon/smort-code-review:worker"
   SMORT_LLM_MODE: "byok"
 
 # Provide an existing Kubernetes Secret name to avoid storing credentials in Helm values.

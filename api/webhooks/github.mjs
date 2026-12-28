@@ -304,7 +304,7 @@ export async function dispatchJob(job, env = process.env, fetchImpl = globalThis
         name: `smort-${job.id}`,
         region: env.FLY_REGION || undefined,
         config: {
-          image: env.SMORT_WORKER_IMAGE || "ghcr.io/smolboon/smort-worker:latest",
+          image: env.SMORT_WORKER_IMAGE || "ghcr.io/smolboon/smort-code-review:worker",
           auto_destroy: true,
           restart: { policy: "no" },
           env: { SMORT_JOB_JSON: JSON.stringify(job) },

@@ -51,16 +51,18 @@ jobs:
         run: |
           owner_lower="$(echo "$IMAGE_OWNER" | tr '[:upper:]' '[:lower:]')"
           short_sha="${GIT_SHA:0:12}"
+          repo_image="ghcr.io/${owner_lower}/smort-code-review"
           docker build --target server \
             --label "org.opencontainers.image.source=https://github.com/${REPO_SLUG}" \
             --label "org.opencontainers.image.revision=${GIT_SHA}" \
-            -t "ghcr.io/${owner_lower}/smort-server:sha-${short_sha}" \
-            -t "ghcr.io/${owner_lower}/smort-server:latest" .
+            -t "${repo_image}:server-sha-${short_sha}" \
+            -t "${repo_image}:server" \
+            -t "${repo_image}:latest" .
           docker build --target worker \
             --label "org.opencontainers.image.source=https://github.com/${REPO_SLUG}" \
             --label "org.opencontainers.image.revision=${GIT_SHA}" \
-            -t "ghcr.io/${owner_lower}/smort-worker:sha-${short_sha}" \
-            -t "ghcr.io/${owner_lower}/smort-worker:latest" .
+            -t "${repo_image}:worker-sha-${short_sha}" \
+            -t "${repo_image}:worker" .
 
       - name: Publish images to GHCR
         if: github.event_name != 'pull_request'
@@ -73,15 +75,19 @@ jobs:
         run: |
           owner_lower="$(echo "$IMAGE_OWNER" | tr '[:upper:]' '[:lower:]')"
           short_sha="${GIT_SHA:0:12}"
+          repo_image="ghcr.io/${owner_lower}/smort-code-review"
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
-          for name in smort-server smort-worker; do
-            docker push "ghcr.io/${owner_lower}/${name}:sha-${short_sha}"
-            if [ "$REF_NAME" = "main" ] || [ "$REF_TYPE" = "tag" ]; then
-              docker push "ghcr.io/${owner_lower}/${name}:latest"
-            fi
-            if [ "$REF_TYPE" = "tag" ]; then
-              docker tag "ghcr.io/${owner_lower}/${name}:sha-${short_sha}" "ghcr.io/${owner_lower}/${name}:${REF_NAME}"
-              docker push "ghcr.io/${owner_lower}/${name}:${REF_NAME}"
-            fi
-          done
+          docker push "${repo_image}:server-sha-${short_sha}"
+          docker push "${repo_image}:worker-sha-${short_sha}"
+          if [ "$REF_NAME" = "main" ] || [ "$REF_TYPE" = "tag" ]; then
+            docker push "${repo_image}:server"
+            docker push "${repo_image}:latest"
+            docker push "${repo_image}:worker"
+          fi
+          if [ "$REF_TYPE" = "tag" ]; then
+            docker tag "${repo_image}:server-sha-${short_sha}" "${repo_image}:${REF_NAME}"
+            docker tag "${repo_image}:worker-sha-${short_sha}" "${repo_image}:worker-${REF_NAME}"
+            docker push "${repo_image}:${REF_NAME}"
+            docker push "${repo_image}:worker-${REF_NAME}"
+          fi

@@ -125,12 +125,12 @@ func (d *GitHubActionsDispatcher) Cancel(_ context.Context, _ string) error {
 }
 
 // FlyMachinesDispatcher spawns a scale-to-zero Fly.io Machine with auto_destroy=true
-// running ghcr.io/smolboon/smort-worker for each job.
+// running ghcr.io/smolboon/smort-code-review:worker for each job.
 type FlyMachinesDispatcher struct {
 	APIBaseURL string // default https://api.machines.dev
 	APIToken   string
 	AppName    string
-	Image      string // default ghcr.io/smolboon/smort-worker:latest
+	Image      string // default ghcr.io/smolboon/smort-code-review:worker
 	Region     string
 	HTTPClient *http.Client
 }
@@ -142,7 +142,7 @@ func (d *FlyMachinesDispatcher) Dispatch(ctx context.Context, job Job) (Dispatch
 	}
 	image := d.Image
 	if image == "" {
-		image = "ghcr.io/smolboon/smort-worker:latest"
+		image = "ghcr.io/smolboon/smort-code-review:worker"
 	}
 	jobJSON, err := json.Marshal(job)
 	if err != nil {
