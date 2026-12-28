@@ -22,7 +22,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/smolboon/smort-code-review/internal/analyzers"
+	"github.com/smolboon/smort-code-review/internal/config/guidelines"
 	"github.com/smolboon/smort-code-review/internal/config/rules"
+	"github.com/smolboon/smort-code-review/internal/config/smortyaml"
 	"github.com/smolboon/smort-code-review/internal/config/template"
 	"github.com/smolboon/smort-code-review/internal/diff"
 	"github.com/smolboon/smort-code-review/internal/gitcmd"
@@ -165,6 +168,31 @@ type Args struct {
 	// LLM endpoint and app config; a zero value simply omits those fields from
 	// the hash input.
 	RuntimeConfig RuntimeConfig
+
+	// ReviewProfile selects review strictness ("chill" or "assertive"). Empty
+	// leaves the prompt text unchanged for callers that did not configure a profile.
+	ReviewProfile string
+
+	// AISlopDetection appends targeted review heuristics for redundant wrappers,
+	// dead defensive branches, duplicated helpers, and stale comments.
+	AISlopDetection bool
+
+	// ToneInstructions injects custom repository tone instructions from .smort.yaml.
+	ToneInstructions string
+
+	// Guidelines holds discovered repository coding guideline files (AGENTS.md,
+	// CLAUDE.md, .cursor/rules/*, copilot-instructions.md, custom patterns).
+	Guidelines *guidelines.Set
+
+	// StaticFindings holds precomputed deterministic static analysis findings.
+	StaticFindings []analyzers.Finding
+
+	// AnalyzerRunner, when non-nil, executes enabled static analyzers against
+	// the selected changed files before dispatching review subtasks.
+	AnalyzerRunner *analyzers.Runner
+
+	// AnalyzerConfig controls which static analyzers AnalyzerRunner runs.
+	AnalyzerConfig smortyaml.ToolsConfig
 }
 
 // RuntimeConfig captures the allowlisted, non-secret runtime settings that
@@ -201,6 +229,8 @@ type Agent struct {
 	// and consumed by finalizeManifest to fill the manifest input/repository.
 	inputResolution    diff.InputResolution
 	repoRemoteIdentity string
+	staticFindings     []analyzers.Finding
+	analyzerReport     analyzers.Report
 }
 
 // ResumeInfo summarizes file-level reuse for a resumed review.
@@ -232,8 +262,9 @@ func New(args Args) *Agent {
 		})
 	}
 	a := &Agent{
-		args:    args,
-		session: args.Session,
+		args:           args,
+		session:        args.Session,
+		staticFindings: append([]analyzers.Finding(nil), args.StaticFindings...),
 	}
 	a.initManifest()
 	// DiffLookup closure captures a so the runner can resolve per-file
@@ -424,6 +455,8 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 				humanTokens(est.TotalTokens), humanTokens(a.args.MaxTokensBudget))
 		}
 	}
+
+	a.runStaticAnalyzers(ctx)
 
 	// Record which run this one continued, before any item is dispatched, so the
 	// lineage is on disk even if the review then fails outright. It is written
@@ -1134,6 +1167,15 @@ func (a *Agent) ruleConfigSHA256() string {
 			fields = append(fields, "exclude", exc)
 		}
 	}
+	if a.args.ReviewProfile != "" {
+		fields = append(fields, "profile", strings.ToLower(strings.TrimSpace(a.args.ReviewProfile)))
+	}
+	if a.args.AISlopDetection {
+		fields = append(fields, "ai_slop_detection", "1")
+	}
+	if tone := strings.TrimSpace(a.args.ToneInstructions); tone != "" {
+		fields = append(fields, "tone_instructions", tone)
+	}
 	return hashFields(fields...)
 }
 
@@ -1451,7 +1493,7 @@ func (a *Agent) groupPromptFits(files []model.Diff) (fits bool) {
 	}()
 	diffs := buildConcatenatedDiffs(files)
 	others := a.buildChangeFilesExceptGroup(files)
-	rule := a.resolveGroupSystemRule(files)
+	rule := a.resolveGroupGuidance(files)
 	limit := llmloop.PromptTokenLimit(a.args.Template.MaxTokens)
 	if llmloop.CountMessagesTokens(a.buildMainTaskMessages(rule, others, diffs, "", "", "")) > limit {
 		return false
@@ -1533,7 +1575,7 @@ func (a *Agent) executeGroupSubtask(ctx context.Context, g FileGroup) (bool, *su
 
 	concatenatedDiffs := buildConcatenatedDiffs(g.Diffs)
 	changeFilesExcludingGroup := a.buildChangeFilesExceptGroup(g.Diffs)
-	rule := a.resolveGroupSystemRule(g.Diffs)
+	rule := a.resolveGroupGuidance(g.Diffs)
 
 	planEnabled := a.args.Template.PlanTask != nil && len(a.args.Template.PlanTask.Messages) > 0
 	planRequired := a.args.Template.PlanRequired(len(g.Diffs), totalChanged, maxFileChanged)
@@ -1880,6 +1922,68 @@ func (a *Agent) resolveGroupSystemRule(diffs []model.Diff) string {
 		sb.WriteString("\n</rules>")
 	}
 	return sb.String()
+}
+
+// AnalyzerReport returns the static analyzer report collected during Run.
+func (a *Agent) AnalyzerReport() analyzers.Report {
+	return a.analyzerReport
+}
+
+func (a *Agent) runStaticAnalyzers(ctx context.Context) {
+	if a.args.AnalyzerRunner == nil || len(a.diffs) == 0 {
+		return
+	}
+	var paths []string
+	for _, d := range a.diffs {
+		if d.IsDeleted || d.NewPath == "" || d.NewPath == "/dev/null" {
+			continue
+		}
+		paths = append(paths, d.NewPath)
+	}
+	if len(paths) == 0 {
+		return
+	}
+	report := a.args.AnalyzerRunner.Run(ctx, a.args.RepoDir, paths, a.args.AnalyzerConfig)
+	a.analyzerReport = report
+	if len(report.Findings) > 0 {
+		a.staticFindings = append(a.staticFindings, report.Findings...)
+		fmt.Fprintf(stdout.Writer(), "[smort] static analysis produced %d finding(s) across %d changed file(s)\n", len(report.Findings), len(paths))
+	}
+}
+
+// resolveGroupGuidance combines path rules with review profile/AI-slop/tone
+// directives, matched repository coding guidelines, and per-file static
+// analysis findings for diffs. When none of the Phase 2 enrichments are active,
+// it returns resolveGroupSystemRule(diffs) unchanged.
+func (a *Agent) resolveGroupGuidance(diffs []model.Diff) string {
+	var sections []string
+	if base := a.resolveGroupSystemRule(diffs); base != "" {
+		sections = append(sections, base)
+	}
+	if profile := smortyaml.ProfileInstructions(a.args.ReviewProfile, a.args.AISlopDetection, a.args.ToneInstructions); profile != "" {
+		sections = append(sections, profile)
+	}
+
+	paths := make([]string, 0, len(diffs))
+	for _, d := range diffs {
+		if d.NewPath != "" && d.NewPath != "/dev/null" {
+			paths = append(paths, d.NewPath)
+		}
+	}
+	slices.Sort(paths)
+
+	if a.args.Guidelines != nil {
+		if guide := a.args.Guidelines.FormatForPaths(paths); guide != "" {
+			sections = append(sections, guide)
+		}
+	}
+	if len(a.staticFindings) > 0 {
+		groupFindings := analyzers.Report{Findings: a.staticFindings}.ForPaths(paths)
+		if staticBlock := analyzers.FormatPromptContext(groupFindings, 0); staticBlock != "" {
+			sections = append(sections, staticBlock)
+		}
+	}
+	return strings.Join(sections, "\n\n")
 }
 
 func (a *Agent) buildGroupPlanMessages(concatenatedDiffs, changeFiles, rule, related string) []llm.Message {

@@ -18,7 +18,7 @@ If `smort` is missing, the agent can install it with permission. For manual setu
 
 ## 2. Choose who reviews {#choose-mode}
 
-- **Native mode (recommended)** `smort-code-review` — OCR’s dedicated review agent runs the full review, including locating and rechecking findings. First, configure a model with `smort config provider` in your terminal.
+- **Native mode (recommended)** `smort-code-review` — Smort’s dedicated review agent runs the full review, including locating and rechecking findings. First, configure a model with `smort config provider` in your terminal.
 - **Delegation mode** `smort-code-review-delegate` — Use your agent’s model and quota. No separate Smort credentials needed.
 
 ## 3. Ask your agent {#ask-agent}

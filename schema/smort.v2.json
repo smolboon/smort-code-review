@@ -1,0 +1,253 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smort-code-review.vercel.app/schema/smort.v2.json",
+  "title": "Smort Code Review Configuration (.smort.yaml)",
+  "description": "Repository configuration schema for Smort Code Review.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "language": {
+      "type": "string",
+      "description": "Review output language (BCP-47 tag or language name, e.g. en-US).",
+      "default": "en-US"
+    },
+    "tone_instructions": {
+      "type": "string",
+      "description": "Custom tone and style instructions injected into review prompts."
+    },
+    "reviews": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Review behavior, file filtering, path-scoped instructions, checks, and static analyzers.",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "enum": ["chill", "assertive"],
+          "default": "assertive",
+          "description": "Review strictness: chill focuses on high-signal defects; assertive performs thorough reviews including low-severity nitpicks."
+        },
+        "high_level_summary": {
+          "type": "boolean",
+          "default": true,
+          "description": "Emit a high-level walkthrough summary on pull requests."
+        },
+        "sequence_diagrams": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include Mermaid sequence or architecture diagrams in PR walkthroughs."
+        },
+        "collapse_walkthrough": {
+          "type": "boolean",
+          "default": false,
+          "description": "Wrap the PR walkthrough file table in a collapsed details block."
+        },
+        "review_status": {
+          "type": "boolean",
+          "default": true,
+          "description": "Publish GitHub Check Run status updates for PR reviews."
+        },
+        "commit_status": {
+          "type": "boolean",
+          "default": true,
+          "description": "Publish commit status updates alongside PR reviews."
+        },
+        "auto_resolve_outdated": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically resolve prior Smort review threads addressed by subsequent commits."
+        },
+        "ai_agent_prompts": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include a copyable Prompt for AI Agents block on inline review findings."
+        },
+        "ai_slop_detection": {
+          "type": "boolean",
+          "default": true,
+          "description": "Flag redundant wrappers, dead defensive branches, duplicated helpers, swallowed errors, and contradictory comments."
+        },
+        "effort": {
+          "type": "string",
+          "enum": ["low", "medium", "high"],
+          "default": "medium",
+          "description": "Review depth preset controlling multi-round review passes."
+        },
+        "max_tokens_budget": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "Aggregate input+output token cap per review run (0 = unlimited)."
+        },
+        "auto_review": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Automatic pull request review triggers.",
+          "properties": {
+            "enabled": { "type": "boolean", "default": true },
+            "drafts": { "type": "boolean", "default": false },
+            "incremental": { "type": "boolean", "default": true },
+            "base_branches": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Glob patterns matching target base branches eligible for auto-review."
+            },
+            "ignore_title_keywords": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "PR title substrings that pause automatic review."
+            }
+          }
+        },
+        "path_filters": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Gitignore-style glob patterns; prefix with '!' to exclude paths."
+        },
+        "path_instructions": {
+          "type": "array",
+          "description": "Path-scoped review rules compiled into Smort's rule resolver (first match wins).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "instructions"],
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Glob pattern matched against repo-relative file paths."
+              },
+              "instructions": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Inline Markdown instructions or a repo-relative .md/.txt path."
+              },
+              "merge_system_rule": {
+                "type": "boolean",
+                "default": true,
+                "description": "When true (default), merge with Smort's built-in language checklist instead of replacing it."
+              }
+            }
+          }
+        },
+        "pre_merge_checks": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Structured pre-merge validation checks emitted as GitHub Check Runs.",
+          "properties": {
+            "title_check": { "type": "boolean", "default": true },
+            "description_check": { "type": "boolean", "default": true },
+            "issue_assessment": { "type": "boolean", "default": true },
+            "custom_checks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "instructions"],
+                "properties": {
+                  "name": { "type": "string", "minLength": 1 },
+                  "instructions": { "type": "string", "minLength": 1 },
+                  "mode": {
+                    "type": "string",
+                    "enum": ["warning", "error"],
+                    "default": "warning"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "finishing_touches": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Opt-in PR follow-up generators triggered by walkthrough checkboxes or @smort commands.",
+          "properties": {
+            "docstrings": { "$ref": "#/$defs/toggle" },
+            "unit_tests": { "$ref": "#/$defs/toggle" }
+          }
+        },
+        "tools": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Deterministic static analyzers run before LLM review to supply verified findings.",
+          "properties": {
+            "ast_grep": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": { "type": "boolean", "default": true },
+                "essentials": { "type": "boolean", "default": true },
+                "rule_dirs": {
+                  "type": "array",
+                  "items": { "type": "string", "minLength": 1 },
+                  "description": "Repo-relative directories containing ast-grep YAML rules."
+                }
+              }
+            },
+            "gitleaks": { "$ref": "#/$defs/toggle" },
+            "semgrep": { "$ref": "#/$defs/toggle" },
+            "golangci_lint": { "$ref": "#/$defs/toggle" },
+            "ruff": { "$ref": "#/$defs/toggle" },
+            "eslint": { "$ref": "#/$defs/toggle" },
+            "biome": { "$ref": "#/$defs/toggle" },
+            "shellcheck": { "$ref": "#/$defs/toggle" },
+            "actionlint": { "$ref": "#/$defs/toggle" },
+            "hadolint": { "$ref": "#/$defs/toggle" }
+          }
+        }
+      }
+    },
+    "chat": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Interactive @smort pull request chat settings.",
+      "properties": {
+        "auto_reply": { "type": "boolean", "default": true }
+      }
+    },
+    "knowledge_base": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Team learnings and automatic repository coding guideline ingestion.",
+      "properties": {
+        "opt_out": { "type": "boolean", "default": false },
+        "learnings": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "scope": {
+              "type": "string",
+              "enum": ["auto", "local", "global"],
+              "default": "auto"
+            }
+          }
+        },
+        "code_guidelines": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean", "default": true },
+            "auto_detect": {
+              "type": "boolean",
+              "default": true,
+              "description": "Automatically ingest AGENTS.md, CLAUDE.md, .cursorrules, .cursor/rules/*, and .github/copilot-instructions.md."
+            },
+            "file_patterns": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "description": "Additional repo-relative glob patterns for custom coding guideline files."
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "toggle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true }
+      }
+    }
+  }
+}

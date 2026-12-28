@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/smolboon/smort-code-review/internal/config/smortyaml"
 	"github.com/smolboon/smort-code-review/internal/config/template"
 	"github.com/spf13/cobra"
 )
@@ -179,6 +180,13 @@ func validateReviewOptions(opts *reviewOptions) error {
 			return fmt.Errorf("--effort: %w", err)
 		}
 	}
+	if opts.profile != "" {
+		p := strings.ToLower(strings.TrimSpace(opts.profile))
+		if p != smortyaml.ProfileChill && p != smortyaml.ProfileAssertive {
+			return fmt.Errorf("invalid --profile value %q: must be %q or %q", opts.profile, smortyaml.ProfileChill, smortyaml.ProfileAssertive)
+		}
+		opts.profile = p
+	}
 	return nil
 }
 
@@ -236,6 +244,9 @@ func registerReviewFlags(cmd *cobra.Command, opts *reviewOptions) {
 	addModelFlag(cmd, &opts.model)
 	cmd.Flags().StringVar(&opts.effort, "effort", "", "review effort preset: low | medium | high (\"\" = configured or default medium)")
 	cmd.RegisterFlagCompletionFunc("effort", completeEnum(template.EffortNames()...))
+	cmd.Flags().StringVar(&opts.profile, "profile", "", "review profile: chill | assertive (\"\" = .smort.yaml or default)")
+	cmd.RegisterFlagCompletionFunc("profile", completeEnum(smortyaml.ProfileChill, smortyaml.ProfileAssertive))
+	cmd.Flags().BoolVar(&opts.noAnalyzers, "no-analyzers", false, "skip deterministic static analyzers (ast-grep, gitleaks, linters) before LLM review")
 	cmd.Flags().BoolVar(&opts.plan, "plan", false, "allow review planning when needed; Smort may skip it for some groups")
 	cmd.Flags().BoolVar(&opts.noFilter, "no-filter", false, "keep all review comments without LLM post-filtering")
 	cmd.Flags().IntVar(&opts.analysisMaxTokensBudget, "analysis-max-tokens-budget", 0, "cap total input and output tokens for Analysis only (0 = unlimited)")

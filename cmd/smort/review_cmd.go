@@ -15,7 +15,10 @@ import (
 	"time"
 
 	"github.com/smolboon/smort-code-review/internal/agent"
+	"github.com/smolboon/smort-code-review/internal/analyzers"
+	"github.com/smolboon/smort-code-review/internal/config/guidelines"
 	"github.com/smolboon/smort-code-review/internal/config/rules"
+	"github.com/smolboon/smort-code-review/internal/config/smortyaml"
 	"github.com/smolboon/smort-code-review/internal/config/toolsconfig"
 	"github.com/smolboon/smort-code-review/internal/diff"
 	"github.com/smolboon/smort-code-review/internal/llm"
@@ -53,6 +56,8 @@ type reviewOptions struct {
 	maxTokens               int
 	maxTokensBudget         int
 	effort                  string
+	profile                 string
+	noAnalyzers             bool
 	plan                    bool
 	noFilter                bool
 	preview                 bool
@@ -205,11 +210,58 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	}
 	cc.Template.MaxTokens = maxTokens
 
+	repoYAML, _, err := smortyaml.LoadRepo(cc.RepoDir, contentRef == "")
+	if err != nil {
+		return fmt.Errorf("load .smort.yaml: %w", err)
+	}
+	if opts.effort == "" && repoYAML != nil && repoYAML.Reviews.Effort != "" {
+		opts.effort = repoYAML.Reviews.Effort
+	}
+	if opts.maxTokensBudget == 0 && repoYAML != nil && repoYAML.Reviews.MaxTokensBudget > 0 {
+		opts.maxTokensBudget = repoYAML.Reviews.MaxTokensBudget
+	}
+
 	effort, err := resolveEffort(rt.AppCfg, opts.effort)
 	if err != nil {
 		return err
 	}
 	cc.Template.ApplyEffort(effort)
+
+	reviewProfile := opts.profile
+	aiSlopDetection := false
+	toneInstructions := ""
+	if repoYAML != nil {
+		if reviewProfile == "" && repoYAML.Reviews.Profile != "" {
+			reviewProfile = repoYAML.EffectiveProfile()
+		}
+		aiSlopDetection = repoYAML.EffectiveAISlopDetection()
+		toneInstructions = repoYAML.ToneInstructions
+	}
+
+	guideOpts := guidelines.Options{
+		Enabled:    true,
+		AutoDetect: true,
+		Ref:        contentRef,
+		Runner:     cc.GitRunner,
+	}
+	if repoYAML != nil {
+		guideOpts.Enabled = repoYAML.EffectiveCodeGuidelinesEnabled()
+		guideOpts.AutoDetect = repoYAML.EffectiveCodeGuidelinesAutoDetect()
+		guideOpts.FilePatterns = repoYAML.KnowledgeBase.CodeGuidelines.FilePatterns
+	}
+	var guidelineSet *guidelines.Set
+	if gs, gErr := guidelines.Discover(cc.RepoDir, guideOpts); gErr != nil {
+		fmt.Fprintf(os.Stderr, "[smort] warning: load coding guidelines: %v\n", gErr)
+	} else {
+		guidelineSet = gs
+	}
+
+	var analyzerRunner *analyzers.Runner
+	var analyzerConfig smortyaml.ToolsConfig
+	if !opts.noAnalyzers && repoYAML != nil && (contentRef == "" || contentRef == "HEAD") {
+		analyzerRunner = analyzers.NewDefaultRunner()
+		analyzerConfig = repoYAML.Reviews.Tools
+	}
 
 	llmIdentity := &jsonLLMIdentity{
 		Provider: rt.Provider,
@@ -283,6 +335,12 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		MaxTokensBudget:       int64(opts.maxTokensBudget),
 		SkipFilter:            opts.noFilter,
 		RuntimeConfig:         rt.RuntimeConfig,
+		ReviewProfile:         reviewProfile,
+		AISlopDetection:       aiSlopDetection,
+		ToneInstructions:      toneInstructions,
+		Guidelines:            guidelineSet,
+		AnalyzerRunner:        analyzerRunner,
+		AnalyzerConfig:        analyzerConfig,
 	})
 
 	closeRaw := bindRawWriter(rt.RawHolder, cc.RepoDir, ag.Session())

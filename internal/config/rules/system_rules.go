@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
+	"github.com/smolboon/smort-code-review/internal/config/smortyaml"
 	"github.com/smolboon/smort-code-review/internal/smorthome"
 
 	"github.com/smolboon/smort-code-review/internal/gitcmd"
@@ -269,10 +270,11 @@ func (f *FileFilter) IsUserIncluded(path string) bool {
 
 // composedResolver implements Resolver with layered priority.
 type composedResolver struct {
-	custom  *ProjectRule // highest: --rule flag
-	project *ProjectRule // high: .smort/rule.json
-	global  *ProjectRule // low: ~/.smort/rule.json
-	system  *sniffer     // lowest: embedded default, decorated by sniffer
+	custom    *ProjectRule // highest: --rule flag
+	smortYAML *ProjectRule // high: .smort.yaml / .smort.yml
+	project   *ProjectRule // legacy project: .smort/rule.json
+	global    *ProjectRule // low: ~/.smort/rule.json
+	system    *sniffer     // lowest: embedded default, decorated by sniffer
 }
 
 // ResolverOptions carries the optional git context the resolver needs to read
@@ -322,8 +324,15 @@ func NewResolver(repoDir, customRulePath string, opts ResolverOptions) (LoadedRe
 		customRule = cr
 	}
 
+	var smortYAMLRule *ProjectRule
 	var projectRule *ProjectRule
 	if repoDir != "" {
+		sy, err := loadSmortYAMLRule(repoDir, opts.StrictProjectRules)
+		if err != nil {
+			return nil, nil, err
+		}
+		smortYAMLRule = sy
+
 		pr, err := loadProjectRule(repoDir, opts.StrictProjectRules)
 		if err != nil {
 			return nil, nil, err
@@ -336,12 +345,13 @@ func NewResolver(repoDir, customRulePath string, opts ResolverOptions) (LoadedRe
 		return nil, nil, err
 	}
 
-	filter := buildFileFilter(customRule, projectRule, globalRule)
+	filter := buildFileFilter(customRule, smortYAMLRule, projectRule, globalRule)
 
 	return &composedResolver{
-		custom:  customRule,
-		project: projectRule,
-		global:  globalRule,
+		custom:    customRule,
+		smortYAML: smortYAMLRule,
+		project:   projectRule,
+		global:    globalRule,
 		system: &sniffer{
 			inner:    sysRule,
 			repoDir:  repoDir,
@@ -460,11 +470,45 @@ func loadProjectRule(repoDir string, strict bool) (*ProjectRule, error) {
 	return &pr, nil
 }
 
+// loadSmortYAMLRule compiles .smort.yaml / .smort.yml path_instructions and
+// path_filters into a ProjectRule layer so CLI review, scan, and rules check
+// resolve YAML rules through the exact same matcher and hash contract.
+func loadSmortYAMLRule(repoDir string, strict bool) (*ProjectRule, error) {
+	cfg, _, err := smortyaml.LoadRepo(repoDir, strict)
+	if err != nil || cfg == nil {
+		return nil, err
+	}
+	inc, exc := smortyaml.SplitPathFilters(cfg.Reviews.PathFilters)
+	if len(cfg.Reviews.PathInstructions) == 0 && len(inc) == 0 && len(exc) == 0 {
+		return nil, nil
+	}
+	confineRoot, err := pathutil.CanonicalPath(repoDir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve repo dir %s: %w", repoDir, err)
+	}
+	pr := &ProjectRule{
+		Include: inc,
+		Exclude: exc,
+		Rules:   make([]ProjectRuleEntry, 0, len(cfg.Reviews.PathInstructions)),
+	}
+	for _, pi := range cfg.Reviews.PathInstructions {
+		pr.Rules = append(pr.Rules, ProjectRuleEntry{
+			Path:            pi.Path,
+			Rule:            pi.Instructions,
+			MergeSystemRule: pi.EffectiveMergeSystemRule(),
+		})
+	}
+	if err := resolveRuleEntries(pr.Rules, repoDir, confineRoot); strict && err != nil {
+		return nil, err
+	}
+	return pr, nil
+}
+
 // Resolve checks each layer in priority order; first match wins. User rules
 // replace the system rule by default; rules with merge_system_rule keep the
 // matched system rule alongside the user rule.
 func (c *composedResolver) Resolve(path string) string {
-	for _, layer := range []*ProjectRule{c.custom, c.project, c.global} {
+	for _, layer := range []*ProjectRule{c.custom, c.smortYAML, c.project, c.global} {
 		if entry := matchProjectRuleEntry(layer, path); entry != nil {
 			if entry.MergeSystemRule {
 				return c.mergeWithSystemRule(path, entry.Rule)
@@ -477,7 +521,7 @@ func (c *composedResolver) Resolve(path string) string {
 
 // CanonicalConfig returns a deterministic, order-stable field list describing the
 // resolver's effective rule-text configuration across every layer (custom >
-// project > global > system, each in declaration order), for hashing into the run
+// smort.yaml > project > global > system, each in declaration order), for hashing into the run
 // manifest's rule_config_sha256. It covers only rule-text resolution; the
 // include/exclude file filter is carried by FileFilter and hashed separately. Each
 // field is tagged with its layer and role so two structurally different configs
@@ -497,6 +541,7 @@ func (c *composedResolver) CanonicalConfig() []string {
 		}
 	}
 	appendLayer("custom", c.custom)
+	appendLayer("smort.yaml", c.smortYAML)
 	appendLayer("project", c.project)
 	appendLayer("global", c.global)
 	if c.system != nil {
@@ -528,6 +573,9 @@ func (c *composedResolver) mergeWithSystemRule(path, rule string) string {
 // priority chain.
 func (c *composedResolver) ResolveDetail(path string) RuleDetail {
 	if detail := c.matchProjectRuleDetail(c.custom, path, "custom"); detail != nil {
+		return *detail
+	}
+	if detail := c.matchProjectRuleDetail(c.smortYAML, path, "smort.yaml"); detail != nil {
 		return *detail
 	}
 	if detail := c.matchProjectRuleDetail(c.project, path, "project"); detail != nil {

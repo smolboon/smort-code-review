@@ -1,0 +1,88 @@
+# yaml-language-server: $schema=https://smort-code-review.vercel.app/schema/smort.v2.json
+language: en-US
+tone_instructions: "Be direct, concrete, and concise. Prioritize correctness, security, and maintainability."
+
+reviews:
+  profile: assertive
+  high_level_summary: true
+  sequence_diagrams: true
+  collapse_walkthrough: false
+  review_status: true
+  commit_status: true
+  auto_resolve_outdated: true
+  ai_agent_prompts: true
+  ai_slop_detection: true
+  effort: medium
+  max_tokens_budget: 0
+
+  auto_review:
+    enabled: true
+    drafts: false
+    incremental: true
+    base_branches: ["main"]
+    ignore_title_keywords: ["WIP", "DO NOT MERGE"]
+
+  path_filters:
+    - "!**/node_modules/**"
+    - "!dist/**"
+    - "!_site/**"
+    - "!**/*.generated.*"
+
+  path_instructions:
+    - path: "internal/llm/providers.go"
+      instructions: |
+        Verify inline string literals, canonical Protocol constants, and confirm
+        that providers.generated.ts and ProviderNames.generated.kt were updated
+        via `go generate ./internal/llm`.
+      merge_system_rule: true
+    - path: "schema/*.json"
+      instructions: |
+        Ensure JSON Schema keys, enums, and defaults stay strictly aligned with
+        internal/config/smortyaml/config.go.
+      merge_system_rule: true
+
+  pre_merge_checks:
+    title_check: true
+    description_check: true
+    issue_assessment: true
+
+  finishing_touches:
+    docstrings:
+      enabled: true
+    unit_tests:
+      enabled: true
+
+  tools:
+    ast_grep:
+      enabled: true
+      essentials: true
+    gitleaks:
+      enabled: true
+    semgrep:
+      enabled: true
+    golangci_lint:
+      enabled: true
+    ruff:
+      enabled: true
+    eslint:
+      enabled: true
+    biome:
+      enabled: true
+    shellcheck:
+      enabled: true
+    actionlint:
+      enabled: true
+    hadolint:
+      enabled: true
+
+chat:
+  auto_reply: true
+
+knowledge_base:
+  opt_out: false
+  learnings:
+    scope: auto
+  code_guidelines:
+    enabled: true
+    auto_detect: true
+    file_patterns: []

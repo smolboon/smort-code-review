@@ -1,0 +1,24 @@
+# Keep Vercel CLI uploads small and fast — only pages/, scripts/build-vercel.sh,
+# install.{sh,ps1}, schema/, vercel.json, and future api/ are needed to build.
+**/node_modules
+_site
+dist
+pages/dist
+extensions
+cmd
+internal
+skills
+plugins
+npm
+examples
+bin
+imgs
+coverage.out
+coverage.html
+.git
+.github
+.smort
+.claude
+.claude-plugin
+.agents
+.antigravity-plugin

@@ -62,10 +62,11 @@ func runRulesCheck(filePath string) error {
 	detail := dr.ResolveDetail(filePath)
 
 	sourceLabel := map[string]string{
-		"custom":  "Custom (--rule)",
-		"project": "Project (.smort/rule.json)",
-		"global":  "Global (~/.smort/rule.json)",
-		"system":  "System built-in",
+		"custom":     "Custom (--rule)",
+		"smort.yaml": "Project (.smort.yaml)",
+		"project":    "Project (.smort/rule.json)",
+		"global":     "Global (~/.smort/rule.json)",
+		"system":     "System built-in",
 	}
 
 	fmt.Printf("File: %s\n", filePath)
