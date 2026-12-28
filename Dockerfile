@@ -15,6 +15,9 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/smort ./cmd/smort 
  && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/smort-worker ./cmd/smort-worker
 
 FROM alpine:3.21 AS base
+LABEL org.opencontainers.image.source="https://github.com/smolboon/smort-code-review" \
+      org.opencontainers.image.description="Smort Code Review — AI code review CLI, webhook control plane, and PR worker" \
+      org.opencontainers.image.licenses="Apache-2.0"
 RUN apk add --no-cache git ca-certificates tzdata \
  && adduser -D -u 10001 smort
 COPY --from=builder /out/smort /usr/local/bin/smort
