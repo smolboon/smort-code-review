@@ -291,3 +291,193 @@ func TestClientPRFilesRepliesAndReactions(t *testing.T) {
 		t.Fatalf("expected 4 API requests, got %v", seenPaths)
 	}
 }
+
+func TestClientGetIssueAndUpdatePullRequestBody(t *testing.T) {
+	var (
+		mu             sync.Mutex
+		patchPayloads  []map[string]string
+		requestCounter int
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		requestCounter++
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/smolboon/demo/issues/42":
+			_ = json.NewEncoder(w).Encode(Issue{
+				Number:  42,
+				Title:   "Guard nil config on startup",
+				Body:    "Acceptance criteria: return error instead of panicking.",
+				State:   "open",
+				HTMLURL: "https://github.com/smolboon/demo/issues/42",
+				Labels:  []IssueLabel{{Name: "bug"}, {Name: "priority:high"}},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/smolboon/demo/issues/404":
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]string{"message": "Not Found"})
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/smolboon/demo/issues/99":
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/smolboon/demo/pulls/9":
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			patchPayloads = append(patchPayloads, body)
+			w.WriteHeader(http.StatusOK)
+			_ = json.NewEncoder(w).Encode(map[string]any{"number": 9})
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/smolboon/demo/pulls/422":
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_ = json.NewEncoder(w).Encode(map[string]string{"message": "Validation Failed"})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	client := NewClient("tok")
+	client.BaseURL = srv.URL
+	ctx := context.Background()
+
+	iss, err := client.GetIssue(ctx, "smolboon", "demo", 42)
+	if err != nil {
+		t.Fatalf("GetIssue: %v", err)
+	}
+	if iss.Number != 42 || iss.Title != "Guard nil config on startup" || iss.State != "open" ||
+		iss.HTMLURL != "https://github.com/smolboon/demo/issues/42" || len(iss.Labels) != 2 || iss.Labels[0].Name != "bug" {
+		t.Fatalf("unexpected issue: %+v", iss)
+	}
+
+	if _, err := client.GetIssue(ctx, "smolboon", "demo", 404); err == nil || !strings.Contains(err.Error(), "HTTP 404") {
+		t.Fatalf("expected 404 APIError, got %v", err)
+	}
+	if _, err := client.GetIssue(ctx, "smolboon", "demo", 99); err == nil {
+		t.Fatal("expected error for empty issue response")
+	}
+	if _, err := client.GetIssue(ctx, "", "demo", 1); err == nil {
+		t.Fatal("expected error for empty owner")
+	}
+	if _, err := client.GetIssue(ctx, "smolboon", "demo", 0); err == nil {
+		t.Fatal("expected error for non-positive issue number")
+	}
+
+	// UpdatePullRequestBody with both title and body.
+	if err := client.UpdatePullRequestBody(ctx, "smolboon", "demo", 9, "fix: guard nil config", "Detailed PR body"); err != nil {
+		t.Fatalf("UpdatePullRequestBody(both): %v", err)
+	}
+	// Title only: body key must be omitted.
+	if err := client.UpdatePullRequestBody(ctx, "smolboon", "demo", 9, "fix: title only", "   "); err != nil {
+		t.Fatalf("UpdatePullRequestBody(title): %v", err)
+	}
+	// Body only: title key must be omitted.
+	if err := client.UpdatePullRequestBody(ctx, "smolboon", "demo", 9, "", "body only"); err != nil {
+		t.Fatalf("UpdatePullRequestBody(body): %v", err)
+	}
+	// Both empty: must be a no-op with zero HTTP requests.
+	mu.Lock()
+	beforeNoop := requestCounter
+	mu.Unlock()
+	if err := client.UpdatePullRequestBody(ctx, "smolboon", "demo", 9, " ", "\t"); err != nil {
+		t.Fatalf("UpdatePullRequestBody(empty): %v", err)
+	}
+	mu.Lock()
+	afterNoop := requestCounter
+	mu.Unlock()
+	if afterNoop != beforeNoop {
+		t.Fatalf("expected no-op for empty title and body, got %d extra request(s)", afterNoop-beforeNoop)
+	}
+	if err := client.UpdatePullRequestBody(ctx, "", "demo", 9, "t", "b"); err == nil {
+		t.Fatal("expected error for empty owner")
+	}
+	if err := client.UpdatePullRequestBody(ctx, "smolboon", "demo", 422, "t", "b"); !IsUnprocessable(err) {
+		t.Fatalf("expected IsUnprocessable error, got %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(patchPayloads) != 3 {
+		t.Fatalf("expected 3 PATCH requests, got %d (%+v)", len(patchPayloads), patchPayloads)
+	}
+	if patchPayloads[0]["title"] != "fix: guard nil config" || patchPayloads[0]["body"] != "Detailed PR body" {
+		t.Errorf("patch[0] = %+v", patchPayloads[0])
+	}
+	if _, hasBody := patchPayloads[1]["body"]; hasBody || patchPayloads[1]["title"] != "fix: title only" {
+		t.Errorf("patch[1] should only contain title: %+v", patchPayloads[1])
+	}
+	if _, hasTitle := patchPayloads[2]["title"]; hasTitle || patchPayloads[2]["body"] != "body only" {
+		t.Errorf("patch[2] should only contain body: %+v", patchPayloads[2])
+	}
+}
+
+func TestPublishReviewIncludesLinkedIssuesAndGraphQLErrors(t *testing.T) {
+	var (
+		mu              sync.Mutex
+		postedSummary   string
+		checkRunSummary string
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/pulls/3/comments"):
+			_ = json.NewEncoder(w).Encode([]ReviewComment{})
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/issues/3/comments"):
+			_ = json.NewEncoder(w).Encode([]IssueComment{})
+		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/issues/3/comments"):
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			postedSummary = body["body"]
+			_ = json.NewEncoder(w).Encode(IssueComment{ID: 3, HTMLURL: "https://github.com/o/r/pull/3#issuecomment-3"})
+		case r.Method == http.MethodPost && r.URL.Path == "/graphql":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"errors": []map[string]string{{"message": "forbidden"}},
+			})
+		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/check-runs"):
+			var cr CheckRunRequest
+			_ = json.NewDecoder(r.Body).Decode(&cr)
+			if cr.Output != nil {
+				checkRunSummary = cr.Output.Summary
+			}
+			_ = json.NewEncoder(w).Encode(CheckRunResponse{ID: 99, HTMLURL: "https://github.com/o/r/runs/99"})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	client := &Client{BaseURL: srv.URL, GraphQLURL: srv.URL + "/graphql"}
+	// Verify default helpers on zero Client as well.
+	zeroClient := &Client{}
+	if zeroClient.baseURL() != defaultBaseURL || zeroClient.graphqlURL() != defaultGraphQLURL || zeroClient.httpClient() == nil {
+		t.Fatal("zero Client defaults not initialized")
+	}
+
+	_, err := PublishReview(context.Background(), client, PublishRequest{
+		Owner:    "o",
+		Repo:     "r",
+		PRNumber: 3,
+		HeadSHA:  "abc1234567",
+		PR: prrender.PRMetadata{
+			Title: "fix: resolve startup crash",
+			Body:  "Fixes #42 with nil guard.",
+			Files: []prrender.FileChange{{Path: "main.go", Status: "modified", Insertions: 8, Deletions: 2}},
+			LinkedIssues: []prrender.LinkedIssue{
+				{Owner: "o", Repo: "r", Number: 42, Title: "Startup panic on nil config", State: "open", URL: "https://github.com/o/r/issues/42"},
+			},
+		},
+		PublishCheckRun: true,
+	})
+	if err != nil {
+		t.Fatalf("PublishReview: %v", err)
+	}
+	if !strings.Contains(postedSummary, "### Linked Issues") || !strings.Contains(postedSummary, "Startup panic on nil config") {
+		t.Errorf("summary missing Linked Issues:\n%s", postedSummary)
+	}
+	if !strings.Contains(checkRunSummary, "Issue Context") || !strings.Contains(checkRunSummary, "#42") {
+		t.Errorf("check run missing Issue Context:\n%s", checkRunSummary)
+	}
+
+	if _, err := client.ListReviewThreads(context.Background(), "o", "r", 3); err == nil || !strings.Contains(err.Error(), "graphql") {
+		t.Fatalf("expected graphql error from ListReviewThreads, got %v", err)
+	}
+	if err := client.ResolveReviewThread(context.Background(), "TH_1"); err == nil || !strings.Contains(err.Error(), "resolveReviewThread") {
+		t.Fatalf("expected graphql error from ResolveReviewThread, got %v", err)
+	}
+}

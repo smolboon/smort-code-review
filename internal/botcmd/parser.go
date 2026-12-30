@@ -28,6 +28,7 @@ const (
 	CmdGenerateUnitTests  Kind = "generate_unit_tests"
 	CmdConfiguration      Kind = "configuration"
 	CmdRemember           Kind = "remember"
+	CmdDescribe           Kind = "describe"
 	CmdHelp               Kind = "help"
 	CmdChat               Kind = "chat"
 )
@@ -145,8 +146,10 @@ func classifyCommand(handle, rawLine, rest string) ParsedCommand {
 		{"generate docstrings", CmdGenerateDocstrings},
 		{"generate unit tests", CmdGenerateUnitTests},
 		{"generate tests", CmdGenerateUnitTests},
+		{"generate description", CmdDescribe},
 		{"configuration", CmdConfiguration},
 		{"config", CmdConfiguration},
+		{"describe", CmdDescribe},
 		{"summary", CmdSummary},
 		{"review", CmdReview},
 		{"pause", CmdPause},
@@ -206,6 +209,7 @@ func HelpMarkdown() string {
 | ` + "`@smort review`" + ` | Run an incremental review on new commits |
 | ` + "`@smort full review`" + ` | Re-review the entire pull request from scratch |
 | ` + "`@smort summary`" + ` | Regenerate the PR walkthrough and file summary |
+| ` + "`@smort describe`" + ` | Generate a PR title, summary, changes table, and checklist |
 | ` + "`@smort generate sequence diagram`" + ` | Regenerate the Mermaid sequence / architecture diagram |
 | ` + "`@smort generate docstrings`" + ` | Suggest docstrings for changed symbols |
 | ` + "`@smort generate unit tests`" + ` | Generate unit test suggestions for changed code |

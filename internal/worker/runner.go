@@ -55,6 +55,8 @@ func Execute(ctx context.Context, job controlplane.Job, deps Deps) error {
 		return runRemember(ctx, job, deps)
 	case controlplane.JobChat:
 		return runChat(ctx, job, deps)
+	case controlplane.JobDescribe:
+		return runDescribe(ctx, job, deps)
 	case controlplane.JobGenerateDocstrings, controlplane.JobGenerateUnitTests:
 		return runFinishingTouch(ctx, job, deps)
 	case controlplane.JobReview, controlplane.JobFullReview, controlplane.JobSummary, controlplane.JobGenerateDiagram:
@@ -245,12 +247,14 @@ func runReviewOrSummary(ctx context.Context, job controlplane.Job, deps Deps) er
 		}
 	}
 
+	linkedIssues := FetchLinkedIssues(ctx, deps.GitHubClient, job.PRBody, job.Owner, job.Repo, DefaultMaxLinkedIssues)
+
 	var comments []model.LlmComment
 	runDefectAgent := (job.Kind == controlplane.JobReview || job.Kind == controlplane.JobFullReview) &&
 		repoDir != "" && deps.LLMClient != nil && job.BaseSHA != "" && job.HeadSHA != ""
 
 	if runDefectAgent {
-		reviewedComments, err := executeAgentReview(ctx, repoDir, job, cfg, deps)
+		reviewedComments, err := executeAgentReview(ctx, repoDir, job, cfg, deps, linkedIssues)
 		if err != nil {
 			failCheckRun(ctx, deps.GitHubClient, job, err)
 			return err
@@ -264,11 +268,12 @@ func runReviewOrSummary(ctx context.Context, job controlplane.Job, deps Deps) er
 		PRNumber: job.PRNumber,
 		HeadSHA:  job.HeadSHA,
 		PR: prrender.PRMetadata{
-			Title:      job.PRTitle,
-			Body:       job.PRBody,
-			HeadSHA:    job.HeadSHA,
-			BaseBranch: job.BaseRef,
-			Files:      files,
+			Title:        job.PRTitle,
+			Body:         job.PRBody,
+			HeadSHA:      job.HeadSHA,
+			BaseBranch:   job.BaseRef,
+			Files:        files,
+			LinkedIssues: linkedIssues,
 		},
 		Comments:        comments,
 		Config:          cfg,
@@ -294,7 +299,7 @@ func runReviewOrSummary(ctx context.Context, job controlplane.Job, deps Deps) er
 	return nil
 }
 
-func executeAgentReview(ctx context.Context, repoDir string, job controlplane.Job, cfg *smortyaml.Config, deps Deps) ([]model.LlmComment, error) {
+func executeAgentReview(ctx context.Context, repoDir string, job controlplane.Job, cfg *smortyaml.Config, deps Deps, linkedIssues []prrender.LinkedIssue) ([]model.LlmComment, error) {
 	tpl, err := template.LoadDefault()
 	if err != nil {
 		return nil, fmt.Errorf("load review template: %w", err)
@@ -364,6 +369,14 @@ func executeAgentReview(ctx context.Context, repoDir string, job controlplane.Jo
 		analyzerRunner = analyzers.NewDefaultRunner()
 	}
 
+	background := strings.TrimSpace(job.PRTitle + "\n\n" + job.PRBody)
+	if issueCtx := FormatLinkedIssuesBackground(linkedIssues); issueCtx != "" {
+		if background != "" {
+			background += "\n\n"
+		}
+		background += issueCtx
+	}
+
 	ag := agent.New(agent.Args{
 		RepoDir:          repoDir,
 		From:             job.BaseSHA,
@@ -379,7 +392,7 @@ func executeAgentReview(ctx context.Context, repoDir string, job controlplane.Jo
 		MaxConcurrency:   4,
 		Model:            deps.Model,
 		Provider:         deps.Provider,
-		Background:       strings.TrimSpace(job.PRTitle + "\n\n" + job.PRBody),
+		Background:       background,
 		GitRunner:        gitRunner,
 		MaxTokensBudget:  int64(cfg.Reviews.MaxTokensBudget),
 		ReviewProfile:    cfg.EffectiveProfile(),

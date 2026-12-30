@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
+// Copyright 2026 smolboon / smort-code-review Contributors
 
 import type { TranslationKey } from '../../i18n/types';
 import type { DocSlug } from './types';
@@ -46,6 +47,7 @@ export const docGroups: Group[] = [
         { slug: 'delegate', labelKey: 'docs.sidebar.delegate' },
       ] },
       { slug: 'cicd', labelKey: 'docs.sidebar.cicd' },
+      { slug: 'self-hosting', labelKey: 'docs.sidebar.selfHosting' },
       { slug: 'mcp', labelKey: 'docs.sidebar.mcp' },
       { slug: 'acp', labelKey: 'docs.sidebar.acp' },
     ],

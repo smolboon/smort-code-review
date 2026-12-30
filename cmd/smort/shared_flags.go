@@ -160,6 +160,24 @@ func validateReviewOptions(opts *reviewOptions) error {
 		return err
 	}
 	opts.outputFormat = normalizedFormat
+	if opts.plain && opts.promptOnly {
+		return fmt.Errorf("--plain and --prompt-only cannot be used together")
+	}
+	if opts.sarif && (opts.plain || opts.promptOnly) {
+		return fmt.Errorf("--sarif cannot be used together with --plain or --prompt-only")
+	}
+	if opts.sarif {
+		if opts.outputFormat != "text" && opts.outputFormat != "sarif" {
+			return fmt.Errorf("--sarif cannot be combined with --format %s", opts.outputFormat)
+		}
+		if opts.preview {
+			return fmt.Errorf("--sarif is not supported with --preview: SARIF output requires completed review findings")
+		}
+		opts.outputFormat = "sarif"
+	}
+	if strings.TrimSpace(opts.sarifOut) != "" && opts.preview {
+		return fmt.Errorf("--sarif-out is not supported with --preview: SARIF output requires completed review findings")
+	}
 	if err := validateAnalysisOptions(*opts); err != nil {
 		return err
 	}
@@ -186,9 +204,6 @@ func validateReviewOptions(opts *reviewOptions) error {
 			return fmt.Errorf("invalid --profile value %q: must be %q or %q", opts.profile, smortyaml.ProfileChill, smortyaml.ProfileAssertive)
 		}
 		opts.profile = p
-	}
-	if opts.plain && opts.promptOnly {
-		return fmt.Errorf("--plain and --prompt-only cannot be used together")
 	}
 	if opts.plain || opts.promptOnly {
 		opts.audience = "agent"
@@ -255,6 +270,8 @@ func registerReviewFlags(cmd *cobra.Command, opts *reviewOptions) {
 	cmd.Flags().BoolVar(&opts.noAnalyzers, "no-analyzers", false, "skip deterministic static analyzers (ast-grep, gitleaks, linters) before LLM review")
 	cmd.Flags().BoolVar(&opts.plain, "plain", false, "emit concise ANSI-free plain-text findings (implies --audience agent)")
 	cmd.Flags().BoolVar(&opts.promptOnly, "prompt-only", false, "emit copyable AI agent fix prompts only for autonomous review-fix loops (implies --audience agent)")
+	cmd.Flags().BoolVar(&opts.sarif, "sarif", false, "emit SARIF 2.1.0 report to stdout (or --output file)")
+	cmd.Flags().StringVar(&opts.sarifOut, "sarif-out", "", "also write a SARIF 2.1.0 report to the given file path")
 	cmd.Flags().BoolVar(&opts.plan, "plan", false, "allow review planning when needed; Smort may skip it for some groups")
 	cmd.Flags().BoolVar(&opts.noFilter, "no-filter", false, "keep all review comments without LLM post-filtering")
 	cmd.Flags().IntVar(&opts.analysisMaxTokensBudget, "analysis-max-tokens-budget", 0, "cap total input and output tokens for Analysis only (0 = unlimited)")

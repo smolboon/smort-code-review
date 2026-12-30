@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
+// Copyright 2026 smolboon / smort-code-review Contributors
 
 /* Shared docs-content types — importing this file must never pull in a Markdown body. */
 
@@ -22,6 +23,7 @@ export type DocSlug =
   | 'agent-skill'
   | 'claude-code'
   | 'cicd'
+  | 'self-hosting'
   | 'delegate'
   | 'acp'
   | 'copilot-cli'

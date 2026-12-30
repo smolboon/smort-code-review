@@ -41,6 +41,7 @@ type WalkthroughInput struct {
 	HeadSHA          string
 	HighLevelSummary string
 	Files            []FileChange
+	LinkedIssues     []LinkedIssue
 	MermaidDiagram   string
 	ActionableCount  int
 	Nitpicks         []model.LlmComment
@@ -258,6 +259,11 @@ func RenderWalkthrough(in WalkthroughInput) string {
 		sections = append(sections, "### Summary\n\n"+summary)
 	}
 
+	// Linked issues context.
+	if len(in.LinkedIssues) > 0 {
+		sections = append(sections, "### Linked Issues\n\n"+renderLinkedIssuesList(in.LinkedIssues))
+	}
+
 	// Mermaid diagram (validated LLM diagram or deterministic component fallback).
 	if showDiagram {
 		diagram, ok := ValidateMermaid(in.MermaidDiagram)
@@ -322,6 +328,7 @@ func RenderWalkthrough(in WalkthroughInput) string {
 - `+"`@smort review`"+` — Trigger an incremental review
 - `+"`@smort full review`"+` — Re-review the entire pull request from scratch
 - `+"`@smort summary`"+` — Regenerate this walkthrough summary
+- `+"`@smort describe`"+` — Generate a PR title, summary, changes table, and checklist
 - `+"`@smort generate sequence diagram`"+` — Regenerate the Mermaid diagram
 - `+"`@smort resolve`"+` — Resolve all Smort review comments
 - `+"`@smort pause`"+` / `+"`@smort resume`"+` — Pause or resume automatic reviews on this PR
@@ -433,4 +440,28 @@ func boolSetting(p *bool, fallback bool) bool {
 		return fallback
 	}
 	return *p
+}
+
+func renderLinkedIssuesList(issues []LinkedIssue) string {
+	var sb strings.Builder
+	for _, iss := range issues {
+		ref := fmt.Sprintf("#%d", iss.Number)
+		if iss.Owner != "" && iss.Repo != "" {
+			ref = fmt.Sprintf("%s/%s#%d", iss.Owner, iss.Repo, iss.Number)
+		}
+		label := ref
+		if u := strings.TrimSpace(iss.URL); u != "" {
+			label = fmt.Sprintf("[%s](%s)", ref, u)
+		}
+		line := "- " + label
+		if title := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(iss.Title, "\r", " "), "\n", " ")); title != "" {
+			line += " — " + title
+		}
+		if st := strings.TrimSpace(iss.State); st != "" {
+			line += fmt.Sprintf(" (`%s`)", st)
+		}
+		sb.WriteString(line)
+		sb.WriteByte('\n')
+	}
+	return strings.TrimRight(sb.String(), "\n")
 }

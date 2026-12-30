@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
+// Copyright 2026 smolboon / smort-code-review Contributors
 
 export const en = {
   // Navbar
@@ -287,6 +288,7 @@ export const en = {
   'docs.sidebar.claudeCode': 'Claude Code',
   'docs.sidebar.delegate': 'Delegation Mode',
   'docs.sidebar.cicd': 'CI/CD',
+  'docs.sidebar.selfHosting': 'Self-Hosting & GitHub App',
   'docs.sidebar.acp': 'ACP',
   'docs.sidebar.copilotCli': 'Copilot CLI',
   'docs.sidebar.contributing': 'Contribution Guide',

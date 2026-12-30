@@ -26,6 +26,7 @@ import (
 	"github.com/smolboon/smort-code-review/internal/mcp"
 	"github.com/smolboon/smort-code-review/internal/model"
 	"github.com/smolboon/smort-code-review/internal/prrender"
+	"github.com/smolboon/smort-code-review/internal/sarif"
 	"github.com/smolboon/smort-code-review/internal/session"
 	"github.com/smolboon/smort-code-review/internal/telemetry"
 	"github.com/smolboon/smort-code-review/internal/tool"
@@ -62,6 +63,8 @@ type reviewOptions struct {
 	noAnalyzers             bool
 	plain                   bool
 	promptOnly              bool
+	sarif                   bool
+	sarifOut                string
 	plan                    bool
 	noFilter                bool
 	preview                 bool
@@ -139,6 +142,11 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	out, closeOut, err := resolveOutputWriter(opts.outputPath, opts.outputFormat)
 	if err != nil {
 		return err
+	}
+	if sarifPath := strings.TrimSpace(opts.sarifOut); sarifPath != "" {
+		if st, statErr := os.Stat(sarifPath); statErr == nil && st.IsDir() {
+			return fmt.Errorf("--sarif-out %q is a directory", sarifPath)
+		}
 	}
 	closeOutPending := true
 	finishOutput := func() error {
@@ -426,17 +434,26 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	var emitErr error
 	emitted := manifest != nil || runErr == nil || opts.analysis
 	if emitted {
+		var resolvedComments []model.LlmComment
+		resolved := false
+		resolveOnce := func() []model.LlmComment {
+			if !resolved {
+				resolvedComments = inCommentSeverityOrder(comments, diff.ResolveLineNumbers(comments, resultProvider.Diffs()))
+				resolved = true
+			}
+			return resolvedComments
+		}
 		switch {
 		case opts.promptOnly:
 			q.Restore()
-			resolvedComments := inCommentSeverityOrder(comments, diff.ResolveLineNumbers(comments, resultProvider.Diffs()))
-			emitPromptOnlyComments(resolvedComments, out)
+			emitPromptOnlyComments(resolveOnce(), out)
 			emitErr = writeOutError(out)
 		case opts.plain:
 			q.Restore()
-			resolvedComments := inCommentSeverityOrder(comments, diff.ResolveLineNumbers(comments, resultProvider.Diffs()))
-			emitPlainComments(resolvedComments, out)
+			emitPlainComments(resolveOnce(), out)
 			emitErr = writeOutError(out)
+		case opts.sarif:
+			emitErr = emitSARIFComments(resolveOnce(), Version, out)
 		default:
 			emitErr = emitRunResult(runCtx, resultProvider, comments, startTime, opts.outputFormat, opts.audience, q, llmIdentity, out, retryReport)
 		}
@@ -446,6 +463,11 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 			// Commit the report before potentially slow MCP shutdown. The deferred
 			// close remains a fallback for every earlier return and emit failure.
 			emitErr = finishOutput()
+		}
+		if sarifPath := strings.TrimSpace(opts.sarifOut); sarifPath != "" {
+			if sErr := writeSARIFFile(sarifPath, resolveOnce(), Version); sErr != nil {
+				emitErr = errors.Join(emitErr, fmt.Errorf("write sarif output: %w", sErr))
+			}
 		}
 	}
 	if resultErr != nil {
@@ -509,6 +531,37 @@ func emitPromptOnlyComments(comments []model.LlmComment, out io.Writer) {
 		}
 		fmt.Fprintln(out, prrender.BuildAIAgentPrompt(c))
 	}
+}
+
+func emitSARIFComments(comments []model.LlmComment, version string, out io.Writer) error {
+	data, err := sarif.Marshal(comments, sarif.Options{ToolVersion: version})
+	if err != nil {
+		return fmt.Errorf("marshal sarif: %w", err)
+	}
+	if _, err := out.Write(data); err != nil {
+		return err
+	}
+	return writeOutError(out)
+}
+
+func writeSARIFFile(path string, comments []model.LlmComment, version string) error {
+	if st, err := os.Stat(path); err == nil && st.IsDir() {
+		return fmt.Errorf("--sarif-out %q is a directory", path)
+	}
+	data, err := sarif.Marshal(comments, sarif.Options{ToolVersion: version})
+	if err != nil {
+		return fmt.Errorf("marshal sarif: %w", err)
+	}
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("create sarif output directory %s: %w", dir, err)
+		}
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return fmt.Errorf("write sarif file %s: %w", path, err)
+	}
+	fmt.Fprintf(os.Stderr, "[smort] SARIF report written to %s\n", path)
+	return nil
 }
 
 // resolveMaxTools applies --max-tools as a cap rather than a floor: an

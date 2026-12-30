@@ -34,6 +34,7 @@ const EXPECTED_SLUG_ORDER: readonly DocSlug[] = [
   'copilot-cli',
   'delegate',
   'cicd',
+  'self-hosting',
   'mcp',
   'acp',
   'cli-reference',

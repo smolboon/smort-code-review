@@ -28,12 +28,17 @@ func TestParseCommandsAndChatFallback(t *testing.T) {
 		{"docstrings", "@smort generate docstrings", true, CmdGenerateDocstrings, ""},
 		{"unit_tests", "@smort generate unit tests", true, CmdGenerateUnitTests, ""},
 		{"configuration", "@smort configuration", true, CmdConfiguration, ""},
+		{"describe", "@smort describe", true, CmdDescribe, ""},
+		{"describe_with_args", "@smort describe focus on API changes", true, CmdDescribe, "focus on API changes"},
+		{"generate_description", "@smort generate description", true, CmdDescribe, ""},
+		{"generate_description_alias", "@smort-review: GENERATE DESCRIPTION for release notes", true, CmdDescribe, "for release notes"},
 		{"remember", "@smort remember Always use sync.Pool for byte buffers in parser", true, CmdRemember, "Always use sync.Pool for byte buffers in parser"},
 		{"help_explicit", "@smort help", true, CmdHelp, ""},
 		{"bare_mention_help", "@smort", true, CmdHelp, ""},
 		{"chat_question", "@smort why did you flag this lock order?", true, CmdChat, "why did you flag this lock order?"},
 		{"ignore_email", "Contact user@smort.dev for access", false, CmdNone, ""},
 		{"ignore_code_fence", "```markdown\n@smort review\n```\nNormal text", false, CmdNone, ""},
+		{"ignore_tilde_fence", "~~~\n@smort describe\n~~~\nNormal text", false, CmdNone, ""},
 		{"ignore_blockquote", "> @smort full review\nThanks!", false, CmdNone, ""},
 		{"after_fence_matches", "```text\n@smort pause\n```\n@smort resume", true, CmdResume, ""},
 	}
@@ -71,12 +76,15 @@ func TestDetectFinishingTouchTriggersAndRenderers(t *testing.T) {
 	}
 
 	help := HelpMarkdown()
-	if !strings.Contains(help, "@smort full review") || !strings.Contains(help, "@smort remember") {
+	if !strings.Contains(help, "@smort full review") || !strings.Contains(help, "@smort remember") || !strings.Contains(help, "@smort describe") {
 		t.Errorf("unexpected HelpMarkdown:\n%s", help)
 	}
 
 	cfgMD := ConfigurationMarkdown(smortyaml.Default())
 	if !strings.Contains(cfgMD, "assertive") || !strings.Contains(cfgMD, smortyaml.SchemaURL) {
 		t.Errorf("unexpected ConfigurationMarkdown:\n%s", cfgMD)
+	}
+	if nilCfgMD := ConfigurationMarkdown(nil); !strings.Contains(nilCfgMD, "assertive") {
+		t.Errorf("unexpected nil ConfigurationMarkdown:\n%s", nilCfgMD)
 	}
 }

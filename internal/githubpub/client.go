@@ -221,6 +221,57 @@ type PullRequestFile struct {
 	Patch            string `json:"patch,omitempty"`
 }
 
+// IssueLabel represents a GitHub label attached to an issue.
+type IssueLabel struct {
+	Name string `json:"name"`
+}
+
+// Issue represents a GitHub issue returned by the REST issues endpoint.
+type Issue struct {
+	Number  int          `json:"number"`
+	Title   string       `json:"title"`
+	Body    string       `json:"body"`
+	State   string       `json:"state"`
+	HTMLURL string       `json:"html_url"`
+	Labels  []IssueLabel `json:"labels,omitempty"`
+}
+
+// GetIssue fetches a single GitHub issue by repository and number.
+func (c *Client) GetIssue(ctx context.Context, owner, repo string, number int) (*Issue, error) {
+	if strings.TrimSpace(owner) == "" || strings.TrimSpace(repo) == "" || number <= 0 {
+		return nil, fmt.Errorf("owner, repo, and positive issue number are required")
+	}
+	url := fmt.Sprintf("%s/repos/%s/%s/issues/%d", c.baseURL(), owner, repo, number)
+	var iss Issue
+	if err := c.doJSON(ctx, http.MethodGet, url, nil, &iss); err != nil {
+		return nil, err
+	}
+	if iss.Number == 0 && strings.TrimSpace(iss.Title) == "" {
+		return nil, fmt.Errorf("empty issue response for %s/%s#%d", owner, repo, number)
+	}
+	return &iss, nil
+}
+
+// UpdatePullRequestBody updates a pull request's title and/or body via PATCH,
+// sending only non-empty fields.
+func (c *Client) UpdatePullRequestBody(ctx context.Context, owner, repo string, prNumber int, title, body string) error {
+	if strings.TrimSpace(owner) == "" || strings.TrimSpace(repo) == "" || prNumber <= 0 {
+		return fmt.Errorf("owner, repo, and positive PR number are required")
+	}
+	payload := make(map[string]string, 2)
+	if trimmedTitle := strings.TrimSpace(title); trimmedTitle != "" {
+		payload["title"] = trimmedTitle
+	}
+	if strings.TrimSpace(body) != "" {
+		payload["body"] = body
+	}
+	if len(payload) == 0 {
+		return nil
+	}
+	url := fmt.Sprintf("%s/repos/%s/%s/pulls/%d", c.baseURL(), owner, repo, prNumber)
+	return c.doJSON(ctx, http.MethodPatch, url, payload, nil)
+}
+
 // ListPullRequestFiles fetches changed files and patches on a pull request.
 func (c *Client) ListPullRequestFiles(ctx context.Context, owner, repo string, prNumber int) ([]PullRequestFile, error) {
 	var all []PullRequestFile

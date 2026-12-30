@@ -6,7 +6,7 @@ import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import { copyText } from '../utils/copyText';
 
-type TabId = 'overview' | 'config' | 'learnings' | 'routing';
+type TabId = 'overview' | 'config' | 'learnings' | 'routing' | 'playground';
 
 interface HealthPayload {
   status: string;
@@ -59,6 +59,76 @@ interface ValidationResult {
     enabled_tools: string[];
   };
 }
+
+interface PreviewFile {
+  path: string;
+  old_path?: string;
+  status: string;
+  insertions: number;
+  deletions: number;
+}
+
+interface PreviewCheck {
+  name: string;
+  status: 'pass' | 'warn' | 'fail' | 'skipped';
+  mode: string;
+  summary: string;
+}
+
+interface PreviewEffort {
+  score: number;
+  label: string;
+  estimated_minutes: number;
+  visual: string;
+  total_files: number;
+  total_insertions: number;
+  total_deletions: number;
+  total_churn: number;
+}
+
+interface WalkthroughPreviewResult {
+  effort: PreviewEffort;
+  files: PreviewFile[];
+  checks: PreviewCheck[];
+  mermaid: string;
+  markdown: string;
+}
+
+const SAMPLE_PLAYGROUND_TITLE = 'feat(auth): enforce constant-time token verification';
+const SAMPLE_PLAYGROUND_BODY =
+  'Switches bearer token comparison to crypto/subtle.ConstantTimeCompare and adds unit tests covering malformed headers and mismatched lengths.';
+const SAMPLE_PLAYGROUND_DIFF = `diff --git a/internal/auth/token.go b/internal/auth/token.go
+index 1111111..2222222 100644
+--- a/internal/auth/token.go
++++ b/internal/auth/token.go
+@@ -12,6 +12,11 @@ package auth
++import "crypto/subtle"
++
+ func VerifyBearer(expected, got string) bool {
+-  return expected == got
++  if len(expected) == 0 || len(expected) != len(got) {
++    return false
++  }
++  return subtle.ConstantTimeCompare([]byte(expected), []byte(got)) == 1
+ }
+diff --git a/internal/auth/token_test.go b/internal/auth/token_test.go
+new file mode 100644
+index 0000000..3333333
+--- /dev/null
++++ b/internal/auth/token_test.go
+@@ -0,0 +1,12 @@
++package auth
++
++import "testing"
++
++func TestVerifyBearer(t *testing.T) {
++  if !VerifyBearer("token-123", "token-123") {
++    t.Fatal("expected matching tokens to pass")
++  }
++  if VerifyBearer("token-123", "token-124") {
++    t.Fatal("expected mismatched tokens to fail")
++  }
++}`;
 
 const ANALYZER_KEYS = [
   'ast_grep',
@@ -183,6 +253,15 @@ const DashboardPage: React.FC = () => {
   const [frontierModel, setFrontierModel] = useState('claude-opus-4-6');
   const [dailyQuota, setDailyQuota] = useState('2000000');
   const [workerDriver, setWorkerDriver] = useState<'github-actions' | 'fly' | 'cloudrun' | 'server-forward'>('github-actions');
+
+  // Walkthrough Playground state
+  const [pgTitle, setPgTitle] = useState(SAMPLE_PLAYGROUND_TITLE);
+  const [pgBody, setPgBody] = useState(SAMPLE_PLAYGROUND_BODY);
+  const [pgProfile, setPgProfile] = useState<'assertive' | 'chill'>('assertive');
+  const [pgDiff, setPgDiff] = useState(SAMPLE_PLAYGROUND_DIFF);
+  const [pgLoading, setPgLoading] = useState(false);
+  const [pgError, setPgError] = useState<string | null>(null);
+  const [pgResult, setPgResult] = useState<WalkthroughPreviewResult | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -344,6 +423,43 @@ knowledge_base:
     setNewGlob('');
   };
 
+  const handleLoadSampleDiff = () => {
+    setPgTitle(SAMPLE_PLAYGROUND_TITLE);
+    setPgBody(SAMPLE_PLAYGROUND_BODY);
+    setPgProfile('assertive');
+    setPgDiff(SAMPLE_PLAYGROUND_DIFF);
+    setPgError(null);
+  };
+
+  const handleGenerateWalkthrough = async () => {
+    setPgLoading(true);
+    setPgError(null);
+    try {
+      const res = await fetch('/api/v1/preview-walkthrough', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          diff: pgDiff,
+          title: pgTitle,
+          body: pgBody,
+          profile: pgProfile,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setPgResult(null);
+        setPgError(typeof data?.error === 'string' ? data.error : `Preview failed (HTTP ${res.status})`);
+        return;
+      }
+      setPgResult(data as WalkthroughPreviewResult);
+    } catch (err: unknown) {
+      setPgResult(null);
+      setPgError(err instanceof Error ? err.message : 'Walkthrough preview request failed');
+    } finally {
+      setPgLoading(false);
+    }
+  };
+
   return (
     <div style={{ minHeight: '100vh', background: '#000000', color: '#ffffff' }}>
       <Navbar />
@@ -382,6 +498,7 @@ knowledge_base:
               ['config', '.smort.yaml Studio'],
               ['learnings', 'Learnings Manager'],
               ['routing', 'LLM Router & Workers'],
+              ['playground', 'Walkthrough Playground'],
             ] as [TabId, string][]
           ).map(([id, label]) => {
             const active = activeTab === id;
@@ -751,6 +868,212 @@ knowledge_base:
               >
                 {routingEnvSnippet}
               </pre>
+            </div>
+          </section>
+        )}
+
+        {/* Walkthrough Playground Tab */}
+        {activeTab === 'playground' && (
+          <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 20 }}>
+            <div style={cardStyle}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 16 }}>
+                <h2 style={{ margin: 0, fontSize: 20 }}>Pull Request Diff Input</h2>
+                <button type="button" style={secondaryButtonStyle} onClick={handleLoadSampleDiff}>
+                  Load Sample Diff
+                </button>
+              </div>
+              <div style={{ display: 'grid', gap: 14 }}>
+                <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+                  <span>PR Title</span>
+                  <input
+                    aria-label="PR Title"
+                    placeholder="feat(auth): enforce constant-time token verification"
+                    value={pgTitle}
+                    onChange={(e) => setPgTitle(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+                  <span>PR Description</span>
+                  <textarea
+                    aria-label="PR Description"
+                    rows={3}
+                    placeholder="Describe motivation, impact, and verification..."
+                    value={pgBody}
+                    onChange={(e) => setPgBody(e.target.value)}
+                    style={{ ...inputStyle, resize: 'vertical' }}
+                  />
+                </label>
+
+                <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+                  <span>Review Profile</span>
+                  <select
+                    aria-label="Playground Profile"
+                    value={pgProfile}
+                    onChange={(e) => setPgProfile(e.target.value as 'assertive' | 'chill')}
+                    style={inputStyle}
+                  >
+                    <option value="assertive">assertive (stricter diff-size checks)</option>
+                    <option value="chill">chill (relaxed thresholds)</option>
+                  </select>
+                </label>
+
+                <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+                  <span>Unified Diff</span>
+                  <textarea
+                    aria-label="Unified Diff"
+                    rows={12}
+                    placeholder="Paste unified git diff..."
+                    value={pgDiff}
+                    onChange={(e) => setPgDiff(e.target.value)}
+                    style={{
+                      ...inputStyle,
+                      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                      fontSize: 12,
+                      lineHeight: 1.5,
+                      resize: 'vertical',
+                    }}
+                  />
+                </label>
+
+                <div>
+                  <button
+                    type="button"
+                    style={buttonStyle}
+                    onClick={handleGenerateWalkthrough}
+                    disabled={pgLoading || !pgDiff.trim()}
+                  >
+                    {pgLoading ? 'Generating...' : 'Generate Walkthrough'}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div style={cardStyle}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                <h2 style={{ margin: 0, fontSize: 20 }}>Walkthrough Preview</h2>
+                {pgResult && (
+                  <button
+                    type="button"
+                    style={buttonStyle}
+                    onClick={() => handleCopy(pgResult.markdown, 'walkthrough markdown')}
+                  >
+                    Copy Markdown
+                  </button>
+                )}
+              </div>
+
+              {pgError && (
+                <div
+                  role="alert"
+                  style={{
+                    marginBottom: 12,
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    fontSize: 13,
+                    background: 'rgba(248, 113, 113, 0.14)',
+                    border: '1px solid rgba(248, 113, 113, 0.4)',
+                    color: '#fca5a5',
+                  }}
+                >
+                  {pgError}
+                </div>
+              )}
+
+              {pgResult ? (
+                <div style={{ display: 'grid', gap: 14 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+                    <span
+                      data-testid="walkthrough-effort-badge"
+                      style={{
+                        background: 'rgba(56, 189, 248, 0.16)',
+                        border: '1px solid rgba(56, 189, 248, 0.45)',
+                        color: '#7dd3fc',
+                        padding: '5px 12px',
+                        borderRadius: 999,
+                        fontSize: 13,
+                        fontWeight: 600,
+                      }}
+                    >
+                      Effort {pgResult.effort.score}/5 · {pgResult.effort.label} (~{pgResult.effort.estimated_minutes} min)
+                    </span>
+                    <span
+                      data-testid="walkthrough-file-count"
+                      style={{
+                        background: 'rgba(255,255,255,0.08)',
+                        border: '1px solid rgba(255,255,255,0.16)',
+                        color: '#ffffff',
+                        padding: '5px 12px',
+                        borderRadius: 999,
+                        fontSize: 13,
+                      }}
+                    >
+                      {pgResult.files.length} {pgResult.files.length === 1 ? 'file' : 'files'} (+{pgResult.effort.total_insertions}/-{pgResult.effort.total_deletions})
+                    </span>
+                  </div>
+
+                  <div data-testid="walkthrough-checks" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {pgResult.checks.map((check) => {
+                      const isPass = check.status === 'pass';
+                      const isFail = check.status === 'fail';
+                      const bg = isPass
+                        ? 'rgba(74, 222, 128, 0.12)'
+                        : isFail
+                          ? 'rgba(248, 113, 113, 0.14)'
+                          : 'rgba(251, 191, 36, 0.14)';
+                      const border = isPass
+                        ? 'rgba(74, 222, 128, 0.4)'
+                        : isFail
+                          ? 'rgba(248, 113, 113, 0.4)'
+                          : 'rgba(251, 191, 36, 0.4)';
+                      const color = isPass ? '#86efac' : isFail ? '#fca5a5' : '#fde68a';
+                      const badgeText = isPass ? 'PASS' : isFail ? 'FAIL' : 'WARN';
+                      return (
+                        <span
+                          key={check.name}
+                          title={check.summary}
+                          style={{
+                            background: bg,
+                            border: `1px solid ${border}`,
+                            color,
+                            padding: '4px 10px',
+                            borderRadius: 8,
+                            fontSize: 12,
+                            fontWeight: 500,
+                          }}
+                        >
+                          {badgeText} · {check.name}
+                        </span>
+                      );
+                    })}
+                  </div>
+
+                  <pre
+                    data-testid="walkthrough-preview-markdown"
+                    style={{
+                      margin: 0,
+                      background: '#050505',
+                      border: '1px solid rgba(255,255,255,0.14)',
+                      borderRadius: 8,
+                      padding: 16,
+                      fontSize: 12,
+                      lineHeight: 1.55,
+                      overflowX: 'auto',
+                      maxHeight: 500,
+                      whiteSpace: 'pre-wrap',
+                    }}
+                  >
+                    {pgResult.markdown}
+                  </pre>
+                </div>
+              ) : (
+                <p style={{ margin: 0, color: 'rgba(255,255,255,0.7)', fontSize: 14, lineHeight: 1.6 }}>
+                  Paste any unified <code>git diff</code> and click <strong>Generate Walkthrough</strong> to preview Effort
+                  scoring, Mermaid component flow, Pre-Merge Checks, and Walkthrough Markdown via{' '}
+                  <code>POST /api/v1/preview-walkthrough</code>.
+                </p>
+              )}
             </div>
           </section>
         )}

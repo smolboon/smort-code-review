@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 alibaba/open-code-review Contributors
+// Copyright 2026 smolboon / smort-code-review Contributors
 
 /* English docs content bundle — loaded on demand via loadLanguageContent in index.ts. */
 
@@ -24,6 +25,7 @@ import enCodingAgents from './en/integrations/coding-agents.md';
 import enAgentSkill from './en/integrations/agent-skill.md';
 import enClaudeCode from './en/integrations/claude-code.md';
 import enCicd from './en/integrations/ci.md';
+import enSelfHosting from './en/self-hosting.md';
 import enDelegate from './en/integrations/delegate.md';
 import enAcp from './en/integrations/acp.md';
 import enCopilotCli from './en/integrations/copilot-cli.md';
@@ -50,6 +52,7 @@ const enDocs: CompleteLocalizedDocs = {
   'agent-skill': enAgentSkill,
   'claude-code': enClaudeCode,
   'cicd': enCicd,
+  'self-hosting': enSelfHosting,
   'delegate': enDelegate,
   'acp': enAcp,
   'copilot-cli': enCopilotCli,

@@ -29,6 +29,34 @@ describe('DashboardPage', () => {
             }),
           };
         }
+        if (url.includes('/api/v1/preview-walkthrough')) {
+          return {
+            ok: true,
+            json: async () => ({
+              effort: {
+                score: 2,
+                label: 'Simple',
+                estimated_minutes: 5,
+                visual: '🔵🔵⚪⚪⚪',
+                total_files: 2,
+                total_insertions: 18,
+                total_deletions: 1,
+                total_churn: 19,
+              },
+              files: [
+                { path: 'internal/auth/token.go', status: 'modified', insertions: 6, deletions: 1 },
+                { path: 'internal/auth/token_test.go', status: 'added', insertions: 12, deletions: 0 },
+              ],
+              checks: [
+                { name: 'PR Title', status: 'pass', mode: 'warning', summary: 'Title clearly summarizes the change.' },
+                { name: 'Test Coverage', status: 'pass', mode: 'warning', summary: 'Found 1 test file(s).' },
+                { name: 'Secret Pattern Scan', status: 'pass', mode: 'error', summary: 'No common secret patterns detected.' },
+              ],
+              mermaid: 'flowchart LR\n  Review["PR Review"]\n  C0["internal/auth (2 file(s), +18/-1)"]\n  C0 --> Review',
+              markdown: '<!-- smort-summary -->\n\n## Walkthrough by Smort\n\n### Pre-Merge Checks',
+            }),
+          };
+        }
         return {
           ok: true,
           json: async () => ({
@@ -76,5 +104,19 @@ describe('DashboardPage', () => {
     await user.click(screen.getByRole('tab', { name: 'LLM Router & Workers' }));
     await user.selectOptions(screen.getByLabelText('Worker Compute Driver'), 'server-forward');
     expect(screen.getByTestId('routing-env-snippet').textContent).toContain('SMORT_SERVER_URL=');
+
+    // Switch to Walkthrough Playground tab and generate a live walkthrough preview.
+    await user.click(screen.getByRole('tab', { name: 'Walkthrough Playground' }));
+    expect((screen.getByLabelText('Unified Diff') as HTMLTextAreaElement).value).toContain('internal/auth/token.go');
+    await user.selectOptions(screen.getByLabelText('Playground Profile'), 'chill');
+    await user.click(screen.getByRole('button', { name: 'Load Sample Diff' }));
+    expect(screen.getByLabelText('Playground Profile')).toHaveValue('assertive');
+    await user.click(screen.getByRole('button', { name: 'Generate Walkthrough' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('walkthrough-effort-badge').textContent).toContain('Effort 2/5');
+      expect(screen.getByTestId('walkthrough-file-count').textContent).toContain('2 files');
+      expect(screen.getByTestId('walkthrough-checks').textContent).toContain('PASS · Secret Pattern Scan');
+      expect(screen.getByTestId('walkthrough-preview-markdown').textContent).toContain('## Walkthrough by Smort');
+    });
   });
 });

@@ -196,4 +196,138 @@ func TestEvaluatePreMergeChecksVerdicts(t *testing.T) {
 	if emptyTitle.Conclusion != "neutral" {
 		t.Errorf("emptyTitle Conclusion = %q, want neutral", emptyTitle.Conclusion)
 	}
+
+	// Long title (>120 chars) emits warning.
+	longTitle := EvaluatePreMergeChecks(PRMetadata{
+		Title: strings.Repeat("a", 125),
+		Body:  "Long enough body explaining the change thoroughly.",
+		Files: []FileChange{{Path: "a.go", Insertions: 5}},
+	}, smortyaml.Default().Reviews.PreMergeChecks)
+	if longTitle.Conclusion != "neutral" || !strings.Contains(longTitle.SummaryMarkdown, "recommended <= 120") {
+		t.Errorf("unexpected longTitle verdict: %+v", longTitle)
+	}
+}
+
+func TestLinkedIssuesInWalkthroughAndPreMergeChecks(t *testing.T) {
+	issues := []LinkedIssue{
+		{
+			Owner:  "smolboon",
+			Repo:   "demo",
+			Number: 42,
+			Title:  "Prevent nil panic in handler",
+			State:  "open",
+			URL:    "https://github.com/smolboon/demo/issues/42",
+		},
+		{
+			Number: 99,
+			Title:  "Add retry backoff",
+		},
+		{
+			Number: 105,
+		},
+	}
+
+	// Even a large PR without inline #N text passes Linked Issue and emits Issue Context when LinkedIssues is populated.
+	rep := EvaluatePreMergeChecks(PRMetadata{
+		Title:        "fix: harden request handler and retry loop",
+		Body:         "Hardens handler initialization and adds bounded exponential backoff.",
+		Files:        []FileChange{{Path: "internal/server/handler.go", Status: "modified", Insertions: 140, Deletions: 20}},
+		LinkedIssues: issues,
+	}, smortyaml.Default().Reviews.PreMergeChecks)
+
+	if rep.Conclusion != "success" {
+		t.Fatalf("Conclusion = %q, want success:\n%s", rep.Conclusion, rep.SummaryMarkdown)
+	}
+	foundIssueCtx := false
+	for _, item := range rep.Items {
+		if item.Name == "Issue Context" {
+			foundIssueCtx = true
+			if item.Status != "pass" {
+				t.Errorf("Issue Context status = %q, want pass", item.Status)
+			}
+			for _, want := range []string{"#42 (Prevent nil panic in handler)", "#99 (Add retry backoff)", "#105"} {
+				if !strings.Contains(item.Summary, want) {
+					t.Errorf("Issue Context summary missing %q: %s", want, item.Summary)
+				}
+			}
+		}
+	}
+	if !foundIssueCtx {
+		t.Fatalf("missing Issue Context check item: %+v", rep.Items)
+	}
+	if !strings.Contains(rep.SummaryMarkdown, "| Issue Context | ✅ Passed |") {
+		t.Errorf("SummaryMarkdown missing Issue Context passed row:\n%s", rep.SummaryMarkdown)
+	}
+
+	wt := RenderWalkthrough(WalkthroughInput{
+		Title:          "fix: harden request handler",
+		HeadSHA:        "1234567890",
+		Files:          []FileChange{{Path: "internal/server/handler.go", Status: "deleted", Deletions: 10}},
+		LinkedIssues:   issues,
+		PreMergeChecks: &rep,
+	})
+	for _, want := range []string{
+		"### Linked Issues",
+		"- [smolboon/demo#42](https://github.com/smolboon/demo/issues/42) — Prevent nil panic in handler (`open`)",
+		"- #99 — Add retry backoff",
+		"- #105",
+		"| Issue Context | ✅ Passed |",
+		"`@smort describe`",
+		"Deleted file (10 line(s) removed).",
+	} {
+		if !strings.Contains(wt, want) {
+			t.Errorf("walkthrough missing %q:\n%s", want, wt)
+		}
+	}
+
+	// Verify empty LinkedIssues omits the section completely.
+	wtEmpty := RenderWalkthrough(WalkthroughInput{Files: nil})
+	if strings.Contains(wtEmpty, "### Linked Issues") {
+		t.Errorf("expected no Linked Issues section when empty:\n%s", wtEmpty)
+	}
+	if !strings.Contains(wtEmpty, "No reviewable file changes were detected") {
+		t.Errorf("expected empty-files summary:\n%s", wtEmpty)
+	}
+}
+
+func TestEffortScoresSeverityBadgesAndDiagramCaps(t *testing.T) {
+	// Score 1..5 tiers.
+	if e := ComputeReviewEffort([]FileChange{{Path: "a.go", Insertions: 5}}, nil); e.Score != 1 {
+		t.Errorf("tier1 = %+v", e)
+	}
+	if e := ComputeReviewEffort([]FileChange{{Path: "a.go", Insertions: 35}}, nil); e.Score != 2 {
+		t.Errorf("tier2 = %+v", e)
+	}
+	if e := ComputeReviewEffort([]FileChange{{Path: "a.go", Insertions: 150}}, nil); e.Score != 3 {
+		t.Errorf("tier3 = %+v", e)
+	}
+	if e := ComputeReviewEffort([]FileChange{{Path: "a.go", Insertions: 400}}, nil); e.Score != 4 {
+		t.Errorf("tier4 = %+v", e)
+	}
+	if e := ComputeReviewEffort([]FileChange{{Path: "a.go", Insertions: 900}}, []model.LlmComment{{Severity: "critical"}}); e.Score != 5 {
+		t.Errorf("tier5 = %+v", e)
+	}
+
+	// Severity badges + AI prompt without suggestion or lines.
+	for _, sev := range []string{"critical", "high", "medium", "low", "unknown"} {
+		if b := SeverityBadge(sev, ""); b == "" {
+			t.Errorf("empty badge for %q", sev)
+		}
+	}
+	prompt := BuildAIAgentPrompt(model.LlmComment{Path: "foo.go", Content: "Fix race"})
+	if !strings.Contains(prompt, "In `foo.go`:") || !strings.Contains(prompt, "add or update unit tests") {
+		t.Errorf("unexpected prompt:\n%s", prompt)
+	}
+
+	// >10 distinct buckets caps component diagram and >6 buckets summarizes in defaultHighLevelSummary.
+	var many []FileChange
+	for i := range 12 {
+		many = append(many, FileChange{Path: "pkg" + string(rune('a'+i)) + "/file.go", Insertions: 5})
+	}
+	if diag := BuildComponentFlowDiagram(many); !strings.Contains(diag, "C9[") || strings.Contains(diag, "C10[") {
+		t.Errorf("expected diagram capped at 10 buckets:\n%s", diag)
+	}
+	if sum := defaultHighLevelSummary(many); !strings.Contains(sum, "and 6 more") {
+		t.Errorf("expected truncated bucket summary: %s", sum)
+	}
 }

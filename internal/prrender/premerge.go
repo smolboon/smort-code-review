@@ -11,6 +11,17 @@ import (
 	"github.com/smolboon/smort-code-review/internal/config/smortyaml"
 )
 
+// LinkedIssue holds fetched metadata for an issue linked to a pull request.
+type LinkedIssue struct {
+	Owner  string `json:"owner,omitempty"`
+	Repo   string `json:"repo,omitempty"`
+	Number int    `json:"number"`
+	Title  string `json:"title,omitempty"`
+	Body   string `json:"body,omitempty"`
+	State  string `json:"state,omitempty"`
+	URL    string `json:"url,omitempty"`
+}
+
 // PRMetadata captures pull request context used by Pre-Merge Checks.
 type PRMetadata struct {
 	Title               string
@@ -19,6 +30,7 @@ type PRMetadata struct {
 	BaseBranch          string
 	Draft               bool
 	Files               []FileChange
+	LinkedIssues        []LinkedIssue
 	CustomCheckOutcomes map[string]CheckItem
 }
 
@@ -65,7 +77,10 @@ func EvaluatePreMergeChecks(pr PRMetadata, cfg smortyaml.PreMergeChecksConfig) P
 		items = append(items, evaluateDescription(pr.Body, totalChurn))
 	}
 	if boolSetting(cfg.IssueAssessment, true) {
-		items = append(items, evaluateIssueLink(pr.Title, pr.Body, totalChurn))
+		items = append(items, evaluateIssueLink(pr.Title, pr.Body, totalChurn, pr.LinkedIssues))
+	}
+	if len(pr.LinkedIssues) > 0 {
+		items = append(items, evaluateIssueContext(pr.LinkedIssues))
 	}
 
 	for _, cc := range cfg.CustomChecks {
@@ -164,10 +179,10 @@ func evaluateDescription(raw string, totalChurn int) CheckItem {
 	return item
 }
 
-func evaluateIssueLink(title, body string, totalChurn int) CheckItem {
+func evaluateIssueLink(title, body string, totalChurn int, linkedIssues []LinkedIssue) CheckItem {
 	combined := title + "\n" + htmlCommentRE.ReplaceAllString(body, "")
 	item := CheckItem{Name: "Linked Issue", Mode: "warning"}
-	if issueRefRE.MatchString(combined) {
+	if len(linkedIssues) > 0 || issueRefRE.MatchString(combined) {
 		item.Status = "pass"
 		item.Summary = "References a tracking issue."
 		return item
@@ -180,6 +195,25 @@ func evaluateIssueLink(title, body string, totalChurn int) CheckItem {
 	item.Status = "warn"
 	item.Summary = "Large PR without a linked issue reference (e.g. `Fixes #123`)."
 	return item
+}
+
+func evaluateIssueContext(issues []LinkedIssue) CheckItem {
+	parts := make([]string, 0, len(issues))
+	for _, iss := range issues {
+		ref := fmt.Sprintf("#%d", iss.Number)
+		title := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(iss.Title, "\r", " "), "\n", " "))
+		if title != "" {
+			parts = append(parts, fmt.Sprintf("%s (%s)", ref, title))
+		} else {
+			parts = append(parts, ref)
+		}
+	}
+	return CheckItem{
+		Name:    "Issue Context",
+		Status:  "pass",
+		Mode:    "warning",
+		Summary: "Cross-checked against linked issue(s): " + strings.Join(parts, ", "),
+	}
 }
 
 func renderChecksTable(items []CheckItem) string {
@@ -196,7 +230,10 @@ func renderChecksTable(items []CheckItem) string {
 		case "fail":
 			icon = "❌ Failed"
 		}
-		summary := strings.ReplaceAll(strings.TrimSpace(item.Summary), "|", "\\|")
+		summary := strings.TrimSpace(item.Summary)
+		summary = strings.ReplaceAll(summary, "|", "\\|")
+		summary = strings.ReplaceAll(summary, "\r", " ")
+		summary = strings.ReplaceAll(summary, "\n", " ")
 		fmt.Fprintf(&sb, "| %s | %s | %s |\n", item.Name, icon, summary)
 	}
 	return strings.TrimRight(sb.String(), "\n")

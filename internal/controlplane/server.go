@@ -16,6 +16,7 @@ import (
 	"github.com/smolboon/smort-code-review/internal/botcmd"
 	"github.com/smolboon/smort-code-review/internal/config/smortyaml"
 	"github.com/smolboon/smort-code-review/internal/githubpub"
+	"github.com/smolboon/smort-code-review/internal/knowledge"
 	"github.com/smolboon/smort-code-review/internal/prrender"
 )
 
@@ -24,9 +25,11 @@ const maxWebhookBodyBytes = 5 * 1024 * 1024
 // ServerConfig configures the portable GitHub App control plane HTTP server.
 type ServerConfig struct {
 	WebhookSecret string
+	ServerToken   string
 	PublicURL     string
 	Store         StateStore
 	Dispatcher    Dispatcher
+	Learnings     *knowledge.Store
 	// ClientForInstallation returns a GitHub API client for the given installation.
 	// Optional; when nil, instant comments and Check Run creation are skipped cleanly.
 	ClientForInstallation func(ctx context.Context, installationID int64) (*githubpub.Client, error)
@@ -34,9 +37,10 @@ type ServerConfig struct {
 	ConfigForRepo func(ctx context.Context, owner, repo string) *smortyaml.Config
 }
 
-// Server handles GitHub webhooks and health endpoints.
+// Server handles GitHub webhooks, metrics, validation, jobs, learnings, and health endpoints.
 type Server struct {
-	cfg ServerConfig
+	cfg     ServerConfig
+	metrics *Metrics
 }
 
 // NewServer constructs a control-plane Server with sensible defaults.
@@ -47,15 +51,31 @@ func NewServer(cfg ServerConfig) *Server {
 	if cfg.Dispatcher == nil {
 		cfg.Dispatcher = &LocalDispatcher{}
 	}
-	return &Server{cfg: cfg}
+	metrics := NewMetrics()
+	if ld, ok := cfg.Dispatcher.(*LocalDispatcher); ok {
+		ld.setMetrics(metrics)
+	}
+	return &Server{cfg: cfg, metrics: metrics}
 }
 
-// Handler returns the HTTP mux exposing /api/webhooks/github, /healthz, and /readyz.
+// Metrics returns the control-plane metrics counters for this server.
+func (s *Server) Metrics() *Metrics {
+	return s.metrics
+}
+
+// Handler returns the HTTP mux exposing webhook, job forwarding, validation,
+// learnings, metrics, and health endpoints.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /readyz", s.handleHealth)
+	mux.HandleFunc("GET /metrics", s.handleMetrics)
 	mux.HandleFunc("POST /api/webhooks/github", s.handleGitHubWebhook)
+	mux.HandleFunc("POST /api/jobs", s.handleJobs)
+	mux.HandleFunc("POST /api/v1/validate", s.handleValidateYAML)
+	mux.HandleFunc("GET /api/v1/learnings", s.handleListLearnings)
+	mux.HandleFunc("POST /api/v1/learnings", s.handleCreateLearning)
+	mux.HandleFunc("DELETE /api/v1/learnings/{id}", s.handleDeleteLearning)
 	return mux
 }
 
@@ -67,18 +87,23 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
+	s.metrics.WebhooksTotal.Add(1)
+
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxWebhookBodyBytes+1))
 	if err != nil {
+		s.metrics.WebhooksRejectedTotal.Add(1)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read request body"})
 		return
 	}
 	if len(body) > maxWebhookBodyBytes {
+		s.metrics.WebhooksRejectedTotal.Add(1)
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "webhook payload too large"})
 		return
 	}
 
 	sig := r.Header.Get("X-Hub-Signature-256")
 	if !VerifyGitHubSignature(s.cfg.WebhookSecret, body, sig) {
+		s.metrics.WebhooksRejectedTotal.Add(1)
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid webhook signature"})
 		return
 	}
@@ -90,6 +115,7 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.cfg.Store.RecordDelivery(deliveryID) {
+		s.metrics.DeliveriesDeduplicatedTotal.Add(1)
 		writeJSON(w, http.StatusOK, map[string]string{"status": "duplicate", "delivery_id": deliveryID})
 		return
 	}
@@ -132,6 +158,7 @@ func (s *Server) ghClient(ctx context.Context, installationID int64) *githubpub.
 func (s *Server) handlePullRequestEvent(ctx context.Context, w http.ResponseWriter, deliveryID string, body []byte) {
 	var ev PullRequestEvent
 	if err := json.Unmarshal(body, &ev); err != nil {
+		s.metrics.WebhooksRejectedTotal.Add(1)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid pull_request payload"})
 		return
 	}
@@ -188,6 +215,7 @@ func (s *Server) handlePullRequestEvent(ctx context.Context, w http.ResponseWrit
 func (s *Server) handleIssueCommentEvent(ctx context.Context, w http.ResponseWriter, deliveryID string, body []byte) {
 	var ev IssueCommentEvent
 	if err := json.Unmarshal(body, &ev); err != nil {
+		s.metrics.WebhooksRejectedTotal.Add(1)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid issue_comment payload"})
 		return
 	}
@@ -225,9 +253,11 @@ func (s *Server) handleIssueCommentEvent(ctx context.Context, w http.ResponseWri
 			}
 			rec, err := s.cfg.Dispatcher.Dispatch(ctx, job)
 			if err != nil {
+				s.metrics.JobsFailedTotal.Add(1)
 				writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 				return
 			}
+			s.metrics.JobsDispatchedTotal.Add(1)
 			receipts = append(receipts, rec)
 		}
 		writeJSON(w, http.StatusAccepted, map[string]any{"status": "dispatched", "receipts": receipts})
@@ -251,6 +281,7 @@ func (s *Server) handleIssueCommentEvent(ctx context.Context, w http.ResponseWri
 func (s *Server) handleReviewCommentEvent(ctx context.Context, w http.ResponseWriter, deliveryID string, body []byte) {
 	var ev PullRequestReviewCommentEvent
 	if err := json.Unmarshal(body, &ev); err != nil {
+		s.metrics.WebhooksRejectedTotal.Add(1)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid pull_request_review_comment payload"})
 		return
 	}
@@ -359,9 +390,11 @@ func (s *Server) dispatchPRJob(ctx context.Context, w http.ResponseWriter, job J
 
 	receipt, err := s.cfg.Dispatcher.Dispatch(ctx, job)
 	if err != nil {
+		s.metrics.JobsFailedTotal.Add(1)
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("dispatch job: %v", err)})
 		return
 	}
+	s.metrics.JobsDispatchedTotal.Add(1)
 
 	if supersede {
 		prev := s.cfg.Store.SetActiveJob(job.Owner, job.Repo, job.PRNumber, ActiveJob{
@@ -377,6 +410,7 @@ func (s *Server) dispatchPRJob(ctx context.Context, w http.ResponseWriter, job J
 
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"status":  "dispatched",
+		"id":      job.ID,
 		"job_id":  job.ID,
 		"kind":    job.Kind,
 		"receipt": receipt,
@@ -391,6 +425,8 @@ func commandToJobKind(k botcmd.Kind) JobKind {
 		return JobFullReview
 	case botcmd.CmdSummary:
 		return JobSummary
+	case botcmd.CmdDescribe:
+		return JobDescribe
 	case botcmd.CmdResolve:
 		return JobResolve
 	case botcmd.CmdGenerateDiagram:

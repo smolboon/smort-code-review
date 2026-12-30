@@ -33,6 +33,11 @@ test("HMAC signature verification accepts valid and rejects invalid", () => {
 
 test("parseBotCommand handles commands, chat, code fences, and blockquotes", () => {
   assert.deepEqual(parseBotCommand("@smort full review"), { kind: "full_review", arguments: "" });
+  assert.deepEqual(parseBotCommand("@smort describe"), { kind: "describe", arguments: "" });
+  assert.deepEqual(parseBotCommand("@smort generate description focus on breaking changes"), {
+    kind: "describe",
+    arguments: "focus on breaking changes",
+  });
   assert.deepEqual(parseBotCommand("@smort-review: remember Prefer table tests"), {
     kind: "remember",
     arguments: "Prefer table tests",
@@ -93,6 +98,16 @@ test("routeWebhookEvent routes PR, comments, checkboxes, and ignores bots", () =
   });
   assert.equal(checkboxEdit.jobs.length, 1);
   assert.equal(checkboxEdit.jobs[0].kind, "generate_unit_tests");
+
+  const describeComment = routeWebhookEvent("issue_comment", "d5", {
+    action: "created",
+    repository: { name: "smort-code-review", owner: { login: "smolboon" } },
+    issue: { number: 5, title: "feat", pull_request: { url: "u" } },
+    comment: { id: 3, body: "@smort describe", user: { login: "alice", type: "User" } },
+  });
+  assert.equal(describeComment.status, 202);
+  assert.equal(describeComment.jobs.length, 1);
+  assert.equal(describeComment.jobs[0].kind, "describe");
 });
 
 test("dispatchJob supports fly, cloudrun, and github-actions drivers", async () => {
@@ -142,6 +157,7 @@ test("dispatchJob supports fly, cloudrun, and github-actions drivers", async () 
   );
   assert.equal(helpRec.driver, "vercel-inline");
   assert.equal(seen.length, 5);
+  assert.ok(seen[4].body.body.includes("@smort describe"));
 });
 
 test("POST handler fails closed when unconfigured and rejects invalid signature", async () => {

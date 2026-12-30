@@ -11,7 +11,10 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // JobKind identifies the worker execution task.
@@ -27,6 +30,7 @@ const (
 	JobGenerateDocstrings JobKind = "generate_docstrings"
 	JobGenerateUnitTests  JobKind = "generate_unit_tests"
 	JobRemember           JobKind = "remember"
+	JobDescribe           JobKind = "describe"
 )
 
 // Job is the JSON contract passed from the control plane to smort-worker.
@@ -64,22 +68,183 @@ type Dispatcher interface {
 	Cancel(ctx context.Context, receiptID string) error
 }
 
+const defaultLocalMaxConcurrency = 2
+
+type cancelEntry struct {
+	cancel context.CancelFunc
+}
+
 // LocalDispatcher invokes a Go callback directly (used by self-hosted mode and tests).
+// When Handler is nil, Dispatch records jobs synchronously via OnDispatch.
+// When Handler is non-nil, Dispatch runs jobs asynchronously in bounded goroutines
+// controlled by MaxConcurrency (default 2) with per-job cancellation via Cancel.
 type LocalDispatcher struct {
-	OnDispatch func(ctx context.Context, job Job) error
-	OnCancel   func(ctx context.Context, receiptID string) error
+	OnDispatch     func(ctx context.Context, job Job) error
+	OnCancel       func(ctx context.Context, receiptID string) error
+	Handler        func(ctx context.Context, job Job) error
+	MaxConcurrency int
+	OnComplete     func(job Job, err error)
+
+	mu      sync.Mutex
+	sem     chan struct{}
+	cancels map[string]*cancelEntry
+	running int
+	metrics *Metrics
+	wg      sync.WaitGroup
+}
+
+func (d *LocalDispatcher) initLocked() {
+	if d.sem == nil {
+		limit := d.MaxConcurrency
+		if limit <= 0 {
+			limit = defaultLocalMaxConcurrency
+		}
+		d.sem = make(chan struct{}, limit)
+	}
+	if d.cancels == nil {
+		d.cancels = make(map[string]*cancelEntry)
+	}
+}
+
+func (d *LocalDispatcher) setMetrics(m *Metrics) {
+	d.mu.Lock()
+	if d.metrics == nil {
+		d.metrics = m
+	}
+	d.mu.Unlock()
+}
+
+// Running returns the number of jobs currently executing inside Handler.
+func (d *LocalDispatcher) Running() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.running
+}
+
+// Wait blocks until all asynchronously dispatched jobs finish.
+func (d *LocalDispatcher) Wait() {
+	d.wg.Wait()
 }
 
 func (d *LocalDispatcher) Dispatch(ctx context.Context, job Job) (DispatchReceipt, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return DispatchReceipt{}, err
+		}
+	}
 	if d.OnDispatch != nil {
 		if err := d.OnDispatch(ctx, job); err != nil {
 			return DispatchReceipt{}, err
 		}
 	}
-	return DispatchReceipt{Driver: "local", ReceiptID: job.ID}, nil
+	receiptID := job.ID
+	if receiptID == "" {
+		receiptID = uuid.NewString()
+		job.ID = receiptID
+	}
+
+	d.mu.Lock()
+	handler := d.Handler
+	if handler == nil {
+		d.mu.Unlock()
+		return DispatchReceipt{Driver: "local", ReceiptID: receiptID}, nil
+	}
+	d.initLocked()
+	sem := d.sem
+	onComplete := d.OnComplete
+	metrics := d.metrics
+	baseCtx := context.Background()
+	if ctx != nil {
+		// Detach from HTTP request cancellation so background work survives HTTP 202 return.
+		baseCtx = context.WithoutCancel(ctx)
+	}
+	jobCtx, cancel := context.WithCancel(baseCtx)
+	entry := &cancelEntry{cancel: cancel}
+	if prev, exists := d.cancels[receiptID]; exists {
+		prev.cancel()
+	}
+	d.cancels[receiptID] = entry
+	d.wg.Add(1)
+	d.mu.Unlock()
+
+	go func() {
+		defer func() {
+			cancel()
+			d.mu.Lock()
+			if d.cancels[receiptID] == entry {
+				delete(d.cancels, receiptID)
+			}
+			d.mu.Unlock()
+			d.wg.Done()
+		}()
+
+		// Re-check cancellation after acquiring a slot because Go's select picks
+		// pseudo-randomly when both sem and jobCtx.Done() are ready simultaneously.
+		if err := jobCtx.Err(); err != nil {
+			d.recordCompletion(metrics, onComplete, job, err)
+			return
+		}
+		select {
+		case sem <- struct{}{}:
+			defer func() { <-sem }()
+			if err := jobCtx.Err(); err != nil {
+				d.recordCompletion(metrics, onComplete, job, err)
+				return
+			}
+		case <-jobCtx.Done():
+			d.recordCompletion(metrics, onComplete, job, jobCtx.Err())
+			return
+		}
+
+		d.mu.Lock()
+		d.running++
+		d.mu.Unlock()
+
+		err := runLocalHandler(jobCtx, job, handler)
+
+		d.mu.Lock()
+		d.running--
+		d.mu.Unlock()
+
+		d.recordCompletion(metrics, onComplete, job, err)
+	}()
+
+	return DispatchReceipt{Driver: "local", ReceiptID: receiptID}, nil
+}
+
+func runLocalHandler(ctx context.Context, job Job, handler func(context.Context, Job) error) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("local worker panic: %v", r)
+		}
+	}()
+	return handler(ctx, job)
+}
+
+func (d *LocalDispatcher) recordCompletion(m *Metrics, onComplete func(Job, error), job Job, err error) {
+	if m != nil {
+		if err != nil {
+			m.JobsFailedTotal.Add(1)
+		} else {
+			m.JobsCompletedTotal.Add(1)
+		}
+	}
+	if onComplete != nil {
+		onComplete(job, err)
+	}
 }
 
 func (d *LocalDispatcher) Cancel(ctx context.Context, receiptID string) error {
+	d.mu.Lock()
+	var cancel context.CancelFunc
+	if entry, ok := d.cancels[receiptID]; ok {
+		cancel = entry.cancel
+		delete(d.cancels, receiptID)
+	}
+	d.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 	if d.OnCancel != nil {
 		return d.OnCancel(ctx, receiptID)
 	}

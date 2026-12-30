@@ -211,6 +211,7 @@ func PublishReview(ctx context.Context, client *Client, req PublishRequest) (Pub
 		HeadSHA:          req.HeadSHA,
 		HighLevelSummary: req.HighLevelSummary,
 		Files:            req.PR.Files,
+		LinkedIssues:     req.PR.LinkedIssues,
 		MermaidDiagram:   req.MermaidDiagram,
 		ActionableCount:  stats.InlinePosted,
 		Nitpicks:         nitpicks,
